@@ -22,7 +22,11 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+from urllib.parse import quote
+
+import requests
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = ROOT_DIR / "docker" / "docker-compose.yml"
@@ -43,6 +47,11 @@ def log(message):
 def die(message):
     log(f"ERROR: {message}")
     sys.exit(1)
+
+
+def now_iso():
+    """Current local time, in the format of `date -Iseconds` (scripts/bench.sh)."""
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def dblp_dir():
@@ -78,6 +87,37 @@ def credentials(user_var, password_var):
 
 def couchdb_url():
     return os.environ.get("COUCHDB_URL", "http://localhost:5984").rstrip("/")
+
+
+class CouchDB:
+    """Minimal CouchDB HTTP client: one keep-alive session per thread."""
+
+    def __init__(self):
+        self.url = couchdb_url()
+        self.auth = credentials(COUCHDB_USER_VAR, COUCHDB_PASSWORD_VAR)
+        self._local = threading.local()
+
+    def _session(self):
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = requests.Session()
+            session.auth = self.auth
+            self._local.session = session
+        return session
+
+    def request(self, method, path, **kwargs):
+        try:
+            return self._session().request(method, f"{self.url}/{path}", timeout=600, **kwargs)
+        except requests.ConnectionError:
+            die(f"cannot reach CouchDB at {self.url}: start the databases with "
+                "scripts/setup.sh --skip-build, or set COUCHDB_URL")
+
+    def version(self):
+        return self.request("GET", "").json().get("version", "unknown")
+
+    @staticmethod
+    def db_path(database):
+        return quote(database, safe="")
 
 
 def docker_network():

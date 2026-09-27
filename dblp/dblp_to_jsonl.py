@@ -24,7 +24,6 @@ pages) are skipped. Anything outside this schema stops the conversion.
 """
 
 import argparse
-import datetime
 import hashlib
 import json
 import os
@@ -263,7 +262,7 @@ def main(argv=None):
     common.write_json(manifest, {
         "script": "dblp/dblp_to_jsonl.py",
         "script_version": SCRIPT_VERSION,
-        "created": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "created": common.now_iso(),
         **git_state,
         "source": source,
         "output": {"file": output_path.name, "size_bytes": writer.size,

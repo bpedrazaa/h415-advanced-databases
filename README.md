@@ -13,14 +13,19 @@ Benchmark of two document databases, **MongoDB** and **CouchDB**, in two parts:
 
 ```text
 advanced-databases/
-├── docker/docker-compose.yml   # the databases (server side)
+├── docker/
+│   ├── docker-compose.yml      # the databases and the benchmark client
+│   ├── .env.example            # settings (credentials, CPUs, memory): copy to .env
+│   ├── couchdb.ini             # CouchDB settings (shards, no automatic compaction)
+│   └── client/Dockerfile       # image of the benchmark client
 ├── conf/                       # how YCSB connects to each database (client side)
 │   ├── mongodb.properties
 │   └── couchdb.properties
 ├── scripts/
 │   ├── setup.sh                # start the databases, prepare CouchDB, build YCSB
 │   ├── bench.sh                # reset → load → run → export, for every combination
-│   └── reset.sh                # empty the benchmark databases
+│   ├── reset.sh                # empty the benchmark databases
+│   └── start-db.sh             # start one database, stop the other
 ├── analysis/
 │   ├── results.py              # reading/checking of the YCSB JSON exports
 │   └── summarize.py            # CSV tables + charts of a benchmark run
@@ -54,6 +59,7 @@ The three concerns are kept apart: **where** to run (`conf/`), **what** to run
 # Quick start
 
 ```bash
+cp docker/.env.example docker/.env     # then set the credentials in it
 scripts/setup.sh                       # databases up + YCSB built
 scripts/bench.sh                       # full benchmark (long: see below)
 python3 analysis/summarize.py results/<date>
@@ -110,17 +116,92 @@ and prints the tables as Markdown, ready for the report.
 
 | What | Where |
 |---|---|
-| Server credentials, ports, versions | `docker/docker-compose.yml` |
+| Server credentials, CPU sets, memory limits | `docker/.env` (from `docker/.env.example`, ignored by git) |
+| Versions, ports, database settings | `docker/docker-compose.yml`, `docker/couchdb.ini` (see [Infrastructure](#infrastructure)) |
 | Client connection (URL, credentials, database) | `conf/mongodb.properties`, `conf/couchdb.properties` |
 | Size of the benchmark | `scripts/bench.sh` options |
 | Operation mix | workload files |
 
-To change a password, change it in `docker/docker-compose.yml` **and** in the
-matching `conf/*.properties`, then recreate the containers (`docker compose down -v`
-in `docker/` deletes the data; `scripts/setup.sh` starts them again).
+The credentials of `docker/.env` must be those of `conf/*.properties`. MongoDB
+only reads them when its volume is created: to change them afterwards, change
+the user in MongoDB, or recreate the volume (`docker compose down -v` in
+`docker/` **deletes the data**; `scripts/setup.sh` starts the stack again).
 
 MongoDB is pinned to 7.0: MongoDB 8.x refuses to start on Linux kernels 6.19
 and newer ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)).
+
+---
+
+# Infrastructure
+
+The stack is set up so that both databases are measured with the same
+resources, one at a time, and without anything running behind the
+measurements. Every setting below is in `docker/docker-compose.yml`,
+`docker/couchdb.ini` or `docker/.env`.
+
+| Setting | Value | Why |
+|---|---|---|
+| Images | `mongo:7.0.43` and `couchdb:3.5.2`, pinned by digest | a tag like `7.0` moves with each patch release; the digest fixes the exact image |
+| CPUs | each database: `cpuset` 8-11 (cores 4-5: 2 cores, 4 threads); client: 12-15 (cores 6-7); the rest of the machine keeps 0-7 | with a cpuset (not a CPU quota) each server sees exactly its CPUs: MongoDB reports 4 cores and the Erlang VM of CouchDB runs 4 schedulers, where with a quota they would size themselves for 16 CPUs and be throttled |
+| Memory | each database 4 GB, client 2 GB, no swap (`memswap_limit` = `mem_limit`) | the same budget for both databases; the page cache of their files is counted in it |
+| MongoDB cache | WiredTiger 1.5 GB (`--wiredTigerCacheSizeGB`) | what MongoDB chooses itself in a 4 GB container (50% of memory − 1 GB), made explicit |
+| CouchDB | `n=1`, `q=2`; automatic compaction and index cleanup off | one copy per document on a single node; two shards per database (the default, one per physical core); compactions are triggered explicitly (before measuring disk usage) instead of at unpredictable times: the compaction daemon still queues jobs, visible in `/_node/_local/_smoosh/status`, but never starts them |
+| One database at a time | `scripts/start-db.sh mongodb` or `couchdb` | both databases have the same CPUs |
+| Ports | published on `127.0.0.1` only | they were published on every interface, with the default credentials |
+| Credentials | `docker/.env` | no credentials in the compose file |
+| Shutdown | `stop_grace_period: 1m` | clean shutdowns when a container is restarted for a cold-cache measurement |
+
+The CPU sets and memory limits can be changed in `docker/.env`. On another
+machine, give each container whole physical cores (`lscpu -e=CPU,CORE` lists
+the threads of each core) and leave some to the system.
+
+**CouchDB settings.** `couchdb.ini` is mounted outside `/opt/couchdb` and
+copied into `etc/local.d` by the `entrypoint` of the service: the entrypoint of
+the image takes ownership of every file under `/opt/couchdb`, and exits at
+once (code 1, no log) on a file mounted read-only there.
+
+## Benchmark client
+
+The clients run in a container of their own, `client`, next to the databases
+on the Docker network (no `docker-proxy` between them), with their own CPUs
+and memory:
+
+```bash
+docker compose -f docker/docker-compose.yml build client       # once
+docker compose -f docker/docker-compose.yml run --rm client <command>
+```
+
+| | |
+|---|---|
+| Image | `benchmark-client:1`: Ubuntu 24.04, OpenJDK 21.0.12.1 (the Java of the host) and Maven 3.8.7, Python 3.12 with `requirements.txt`, git, and `mongosh`, `mongoimport`, `mongoexport` copied from the pinned `mongo` image |
+| Files | the repository at `/bench` (working directory), `DBLP_DIR` at `/dblp`, a volume for the Maven cache |
+| User | uid 1000 (`CLIENT_UID`), so that the files it writes belong to the host user |
+| Environment | the credentials of `docker/.env`; `COUCHDB_URL=http://couchdb:5984`, `MONGO_HOST=mongodb:27017`, `MONGO_TOOLS=local` (the MongoDB tools of the image, not `docker run`) |
+
+The profile `client` keeps it out of `docker compose up`. For example:
+
+```bash
+docker compose -f docker/docker-compose.yml run --rm client pytest dblp/tests
+docker compose -f docker/docker-compose.yml run --rm client python dblp/verify_load.py
+```
+
+YCSB runs in it as well, with the host names of the network instead of
+`localhost` (`-p mongodb.url=...@mongodb:27017/...`, `-p
+couchdb.url=http://couchdb:5984`). `scripts/bench.sh` still runs on the host
+(it uses `docker compose exec` and `localhost`): moving part A into the client
+is the next step, with the common runner.
+
+**Power.** Before measuring: AC power and `powerprofilesctl set performance`.
+The state is recorded in every `meta.txt` of part B (`power_ac`,
+`power_profile`, `cpu_governor`, `cpu_epp`), but not controlled. In the client
+the platform profile reads `unknown` (Docker hides `/sys/firmware`).
+
+**Checked after the change** (2026-09-27): limits applied (`docker inspect`);
+MongoDB sees 4 cores, a 4096 MB limit and a 1.5 GB cache; only 4 Erlang
+schedulers of CouchDB did any work; new CouchDB databases get `n=1, q=2`; the
+compaction daemon queued 4 jobs and started none; data intact;
+`scripts/bench.sh` on the host, YCSB and `verify_load.py` in the client all
+succeed.
 
 ---
 
@@ -222,6 +303,11 @@ files of `dblp/`):
 | `DOCKER_NETWORK` | `docker_benchmark` | network of the stack (`docker network ls`) |
 | `MONGO_HOST` | `mongodb:27017` | MongoDB on that network |
 | `MONGO_IMAGE` | `mongo:7.0` | image providing `mongosh`, `mongoimport`, `mongoexport` |
+| `MONGO_TOOLS` | — | `local`: run the MongoDB tools directly (set in the benchmark client) |
+
+In the benchmark client, all of them are set by `docker-compose.yml`: the
+scripts run there as they are, e.g. `docker compose -f docker/docker-compose.yml
+run --rm client python dblp/verify_load.py`.
 
 The credential variables have the names used in `docker/docker-compose.yml`,
 so that a future `.env` file can serve both. Until then, they can be taken
@@ -341,11 +427,13 @@ documents, 1 worker** (`--batch-size`, `--workers`), recorded with the results.
 | Durability | write concern `{w: 1, j: true}`: each batch is in the journal on disk before it is acknowledged, as with `journal=true` in part A | each batch is synced to disk before CouchDB answers |
 | Failures | the summary line of `mongoimport` must report 0 failures | every document of every response is checked; failures (conflicts, errors) go to `failures.jsonl` and make the script fail |
 
-* **CouchDB `n=1`.** The node is alone: with the default `n=3`, the write
-  quorum can never be met and CouchDB answers `202 Accepted` instead of
-  `201 Created`. With `n=1` it answers `201` (both codes are accepted and the
-  codes returned are recorded). **`q=2`** is the CouchDB default; the right
-  value for the benchmark is still under discussion.
+* **CouchDB `n=1`, `q=2`.** The node is alone, so each document is stored
+  once: CouchDB caps `n` at the number of nodes anyway (the `ycsb` database,
+  created with the default `n=3`, reports `n=1` too), and every write was
+  answered `201 Created` (`202 Accepted`, a write quorum not met, is accepted
+  as well, and the codes returned are recorded). `q=2`, two shards per
+  database, is the CouchDB default and was kept (see
+  [Infrastructure](#infrastructure)).
 * The lines of the file are sent to CouchDB **unchanged** (the request body
   is built from the raw lines), so the documents cannot differ from the file.
 * `mongoimport` gets the directory of the file at `/dblp` in its container:
@@ -444,3 +532,5 @@ file, `dblp/tests/data/mini.xml`, with its own DTD):
 | `[INSERT-FAILED]` on a load | the database was already loaded: `scripts/reset.sh` first |
 | MongoDB container restarting in a loop | MongoDB 8 on a recent kernel, see Configuration |
 | `docker compose up` does not become healthy | `docker compose -f docker/docker-compose.yml logs` |
+| CouchDB container exits at once, code 1, no log | a file mounted read-only under `/opt/couchdb`, see [Infrastructure](#infrastructure) |
+| `set it in docker/.env` when starting the stack | `docker/.env` is missing: `cp docker/.env.example docker/.env` and set the credentials |

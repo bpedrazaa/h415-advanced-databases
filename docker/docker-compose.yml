@@ -1,9 +1,10 @@
 services:
 
   mongodb:
-    image: mongo:8
+    # MongoDB 8.x refuses to start on Linux kernels >= 6.19 (SERVER-121912),
+    # so the benchmark is pinned to the 7.0 series.
+    image: mongo:7.0
     container_name: benchmark-mongodb
-    restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
       MONGO_INITDB_ROOT_PASSWORD: admin
@@ -11,13 +12,17 @@ services:
       - "27017:27017"
     volumes:
       - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - benchmark
 
   couchdb:
-    image: couchdb:3
+    image: couchdb:3.5
     container_name: benchmark-couchdb
-    restart: unless-stopped
     environment:
       COUCHDB_USER: admin
       COUCHDB_PASSWORD: admin
@@ -25,6 +30,11 @@ services:
       - "5984:5984"
     volumes:
       - couchdb_data:/opt/couchdb/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:5984/_up"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - benchmark
 

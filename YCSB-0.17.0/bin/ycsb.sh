@@ -202,7 +202,7 @@ else
     fi
 
     echo "[WARN] YCSB libraries not found.  Attempting to build..."
-    if mvn -Psource-run -pl site.ycsb:"$MVN_PROJECT" -am package -DskipTests; then
+    if ! mvn -Psource-run -pl site.ycsb:"$MVN_PROJECT" -am package -DskipTests; then
       echo "[ERROR] Error trying to build project. Exiting."
       exit 1;
     fi
@@ -269,16 +269,17 @@ if $CYGWIN; then
   [ -n "$CLASSPATH" ] && CLASSPATH=$(cygpath --path --windows "$CLASSPATH")
 fi
 
-# Get the rest of the arguments
-YCSB_ARGS=$(echo "$@" | cut -d' ' -f3-)
+# Get the rest of the arguments (kept as separate words, so that paths or
+# values containing spaces are passed unchanged to YCSB)
+shift 2
 
 # About to run YCSB
-echo "$JAVA_HOME/bin/java $JAVA_OPTS -classpath $CLASSPATH $YCSB_CLASS $YCSB_COMMAND -db $BINDING_CLASS $YCSB_ARGS"
+echo "$JAVA_HOME/bin/java $JAVA_OPTS -classpath $CLASSPATH $YCSB_CLASS $YCSB_COMMAND -db $BINDING_CLASS $*"
 
 # Run YCSB
 # Shellcheck reports the following line as needing double quotes to prevent
 # globbing and word splitting.  However, word splitting is the desired effect
-# here.  So, the shellcheck error is disabled for this line.
+# for JAVA_OPTS.  So, the shellcheck error is disabled for this line.
 # shellcheck disable=SC2086
-"$JAVA_HOME/bin/java" $JAVA_OPTS -classpath "$CLASSPATH" $YCSB_CLASS $YCSB_COMMAND -db $BINDING_CLASS $YCSB_ARGS
+"$JAVA_HOME/bin/java" $JAVA_OPTS -classpath "$CLASSPATH" $YCSB_CLASS $YCSB_COMMAND -db $BINDING_CLASS "$@"
 

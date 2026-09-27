@@ -1,0 +1,4 @@
+# Build context of docker/client/Dockerfile: it only needs requirements.txt
+# (the repository is mounted at run time).
+*
+!requirements.txt

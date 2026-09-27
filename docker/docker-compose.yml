@@ -1,15 +1,35 @@
+# Benchmark stack: MongoDB, CouchDB, and the client that runs the benchmarks
+# (YCSB and the scripts of dblp/) next to them on the Docker network.
+#
+# Settings come from docker/.env (not committed, see docker/.env.example):
+# credentials, CPU sets and memory limits. See README "Infrastructure".
+
+# Both databases get the same resources, on the same CPUs: only one of them
+# runs during a measurement (scripts/start-db.sh).
+x-database: &database
+  cpuset: "${DB_CPUSET:-8-11}"
+  mem_limit: ${DB_MEMORY:-4g}
+  memswap_limit: ${DB_MEMORY:-4g}   # equal to mem_limit: no swap
+  stop_grace_period: 1m             # time for a clean shutdown (cold-cache restarts)
+  networks:
+    - benchmark
+
 services:
 
   mongodb:
+    <<: *database
     # MongoDB 8.x refuses to start on Linux kernels >= 6.19 (SERVER-121912),
     # so the benchmark is pinned to the 7.0 series.
-    image: mongo:7.0
+    image: mongo:7.0.43@sha256:9854f7139445d766a9523571d6f047530c45547460ffcf8259eb2bf4264632ca
     container_name: benchmark-mongodb
+    # WiredTiger cache: MongoDB's own rule, 50% of (memory - 1 GB), applied
+    # to the memory limit of the container and made explicit.
+    command: ["mongod", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB:-1.5}"]
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: admin
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?set it in docker/.env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?set it in docker/.env}
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongodb_data:/data/db
     healthcheck:
@@ -17,30 +37,66 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
-    networks:
-      - benchmark
 
   couchdb:
-    image: couchdb:3.5
+    <<: *database
+    image: couchdb:3.5.2@sha256:8cf5f8442585c346d2717ff0ad95605731d2f19f67b8367840baa8d3b24ebc31
     container_name: benchmark-couchdb
     environment:
-      COUCHDB_USER: admin
-      COUCHDB_PASSWORD: admin
+      COUCHDB_USER: ${COUCHDB_USER:?set it in docker/.env}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:?set it in docker/.env}
     ports:
-      - "5984:5984"
+      - "127.0.0.1:5984:5984"
     volumes:
       - couchdb_data:/opt/couchdb/data
+      # n=1, q=2, no automatic compaction.
+      - ./couchdb.ini:/benchmark/couchdb.ini:ro
+    # The entrypoint of the image takes ownership of every file under
+    # /opt/couchdb and stops on a read-only mount there: the settings are
+    # mounted elsewhere and copied into local.d before it runs.
+    entrypoint: ["sh", "-c", "cp /benchmark/couchdb.ini /opt/couchdb/etc/local.d/benchmark.ini && exec tini -- /docker-entrypoint.sh /opt/couchdb/bin/couchdb"]
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:5984/_up"]
       interval: 5s
       timeout: 5s
       retries: 12
+
+  client:
+    # Runs a benchmark client:
+    #   docker compose -f docker/docker-compose.yml run --rm client <command>
+    # The profile keeps it out of "docker compose up".
+    profiles: ["client"]
+    build:
+      context: ..
+      dockerfile: docker/client/Dockerfile
+    image: benchmark-client:1
+    cpuset: "${CLIENT_CPUSET:-12-15}"
+    mem_limit: ${CLIENT_MEMORY:-2g}
+    memswap_limit: ${CLIENT_MEMORY:-2g}
+    # The files it writes in the repository belong to the host user.
+    user: "${CLIENT_UID:-1000}:${CLIENT_GID:-1000}"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+      COUCHDB_URL: http://couchdb:5984
+      MONGO_HOST: mongodb:27017
+      MONGO_TOOLS: local          # mongosh/mongoimport of the image, not docker run
+      DBLP_DIR: /dblp
+    working_dir: /bench
+    volumes:
+      - ..:/bench
+      - ${DBLP_DIR:-../..}:/dblp  # dblp.xml, dblp.dtd and the generated JSON Lines
+      - client_maven:/home/ubuntu/.m2
+      - /etc/localtime:/etc/localtime:ro  # local time, as on the host (logs, result names)
     networks:
       - benchmark
 
 volumes:
   mongodb_data:
   couchdb_data:
+  client_maven:
 
 networks:
   benchmark:

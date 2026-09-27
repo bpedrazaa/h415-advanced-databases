@@ -125,6 +125,8 @@ def parse_args(argv):
                         help="documents per _bulk_docs request (default: 1000)")
     parser.add_argument("--workers", type=int, default=1,
                         help="concurrent requests (default: 1)")
+    parser.add_argument("--output", type=Path,
+                        help="results directory (default: results/dblp/<date>_load-couchdb)")
     parser.add_argument("--recreate", action="store_true",
                         help="delete and recreate the database if it exists")
     return parser.parse_args(argv)
@@ -138,7 +140,7 @@ def main(argv=None):
     version = couch.version()
 
     cluster = create_database(couch, args.database, args.q, args.recreate)
-    output = common.new_results_dir("load-couchdb")
+    output = common.new_results_dir("load-couchdb", args.output)
     common.write_meta(output / "meta.txt", {
         "date": common.now_iso(),
         "part": "dblp",

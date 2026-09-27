@@ -107,9 +107,9 @@ class CouchDB:
             self._local.session = session
         return session
 
-    def request(self, method, path, **kwargs):
+    def request(self, method, path, timeout=600, **kwargs):
         try:
-            return self._session().request(method, f"{self.url}/{path}", timeout=600, **kwargs)
+            return self._session().request(method, f"{self.url}/{path}", timeout=timeout, **kwargs)
         except requests.ConnectionError:
             die(f"cannot reach CouchDB at {self.url}: start the databases with "
                 "scripts/setup.sh --skip-build, or set COUCHDB_URL")
@@ -286,9 +286,9 @@ def cgroup_memory_limit():
     return _read(Path("/sys/fs/cgroup") / path.lstrip("/") / "memory.max")
 
 
-def new_results_dir(name):
-    """Creates results/dblp/<date>_<name>/ and returns it."""
-    path = RESULTS_DIR / f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}_{name}"
+def new_results_dir(name, path=None):
+    """Creates path, by default results/dblp/<date>_<name>/, and returns it."""
+    path = Path(path) if path else RESULTS_DIR / f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}_{name}"
     path.mkdir(parents=True)
     return path
 

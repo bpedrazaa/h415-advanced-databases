@@ -196,3 +196,6 @@ dblp*.manifest.json
 
 ### Local settings of docker compose (credentials) ###
 docker/.env
+
+### Development runs of bench.run (--output results/dev-...) ###
+results/dev-*/

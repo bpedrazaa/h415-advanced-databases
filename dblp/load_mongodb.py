@@ -77,6 +77,8 @@ def parse_args(argv):
                         help="mongoimport --numInsertionWorkers (default: 1)")
     parser.add_argument("--batch-size", type=int, default=1000,
                         help="mongoimport --batchSize, documents per insert (default: 1000)")
+    parser.add_argument("--output", type=Path,
+                        help="results directory (default: results/dblp/<date>_load-mongodb)")
     parser.add_argument("--drop", action="store_true",
                         help="drop the collection first if it already holds documents")
     return parser.parse_args(argv)
@@ -93,7 +95,7 @@ def main(argv=None):
         common.die(f"{args.database}.{args.collection} already holds {state['count']:,} "
                    "documents; use --drop to drop the collection first")
 
-    output = common.new_results_dir("load-mongodb")
+    output = common.new_results_dir("load-mongodb", args.output)
     common.write_meta(output / "meta.txt", {
         "date": common.now_iso(),
         "part": "dblp",

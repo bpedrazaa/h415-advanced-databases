@@ -72,7 +72,7 @@ def sample_documents(jsonl, total, size, seed):
 def mongodb_counts(database, collection):
     rows = common.mongosh_json(f"""
         const c = db.getSiblingDB({json.dumps(database)}).getCollection({json.dumps(collection)});
-        print(JSON.stringify(c.aggregate([
+        print(EJSON.stringify(c.aggregate([
             {{$group: {{_id: {{type: "$type", year: {{$type: "$year"}}}}, n: {{$sum: 1}}}}}}
         ]).toArray()));
     """)

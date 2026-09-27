@@ -36,7 +36,7 @@ def collection_state(database, collection):
     return common.mongosh_json(f"""
         const d = db.getSiblingDB({json.dumps(database)});
         const exists = d.getCollectionNames().includes({json.dumps(collection)});
-        print(JSON.stringify({{
+        print(EJSON.stringify({{
             version: db.version(),
             exists: exists,
             count: exists ? d.getCollection({json.dumps(collection)}).countDocuments({{}}) : 0
@@ -48,7 +48,7 @@ def collection_stats(database, collection):
     return common.mongosh_json(f"""
         const c = db.getSiblingDB({json.dumps(database)}).getCollection({json.dumps(collection)});
         const s = c.aggregate([{{$collStats: {{storageStats: {{}}}}}}]).toArray()[0].storageStats;
-        print(JSON.stringify({{
+        print(EJSON.stringify({{
             count: c.countDocuments({{}}),
             size: s.size, storageSize: s.storageSize,
             totalIndexSize: s.totalIndexSize, nindexes: s.nindexes

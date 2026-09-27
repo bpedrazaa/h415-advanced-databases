@@ -163,7 +163,11 @@ def mongo_tool_command(tool, args, mounts=()):
 
 
 def mongosh_json(script):
-    """Runs a mongosh script that prints one JSON value, and returns it."""
+    """Runs a mongosh script that prints one JSON value, and returns it.
+
+    Scripts print with EJSON.stringify (relaxed Extended JSON): JSON.stringify
+    would print 64-bit integers (sizes above 4 GB) as {high, low} objects.
+    """
     result = subprocess.run(mongo_tool_command("mongosh", ["--quiet", "--eval", script]),
                             capture_output=True, text=True)
     if result.returncode != 0:

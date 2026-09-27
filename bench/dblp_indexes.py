@@ -104,11 +104,19 @@ def couch_drop(target):
 
 
 def couch_wait(target, ddoc, view):
-    """Returns once the view is up to date (a query waits for it)."""
-    response = target.couch.request("GET", f"{target.db}/_design/{ddoc}/_view/{view}",
-                                    params={"limit": 0}, timeout=24 * 3600)
-    if response.status_code != 200:
-        raise RuntimeError(f"view {ddoc}: HTTP {response.status_code} {response.text[:300]}")
+    """Returns once the view is up to date.
+
+    A view query waits for its index to be up to date, but CouchDB answers
+    500 "timeout" after its request timeout ([fabric] request_timeout, 60 s):
+    the indexer goes on in the background, and the query is sent again.
+    """
+    while True:
+        response = target.couch.request("GET", f"{target.db}/_design/{ddoc}/_view/{view}",
+                                        params={"limit": 0}, timeout=24 * 3600)
+        if response.status_code == 200:
+            return
+        if response.status_code != 500 or response.json().get("error") != "timeout":
+            raise RuntimeError(f"view {ddoc}: HTTP {response.status_code} {response.text[:300]}")
 
 
 def couch_size(target, ddoc):

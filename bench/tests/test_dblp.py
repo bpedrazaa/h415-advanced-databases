@@ -94,3 +94,37 @@ def test_top_breaks_ties_by_name_and_coauthors_count_once():
     assert dblp_queries.coauthor_counts(docs, "X") == {"Y": 1, "Z": 1}
     assert dblp_queries.venue({"journal": "J", "booktitle": "B"}) == "J"
     assert dblp_queries.venue({"booktitle": "B"}) == "B" and dblp_queries.venue({}) is None
+
+
+def test_couch_wait_sends_the_query_again_after_a_timeout():
+    from bench import dblp_indexes
+
+    class Response:
+        def __init__(self, status, body):
+            self.status_code, self.body, self.text = status, body, json.dumps(body)
+
+        def json(self):
+            return self.body
+
+    class Couch:
+        def __init__(self, responses):
+            self.responses, self.calls = list(responses), 0
+
+        def request(self, *args, **kwargs):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    class Target:
+        db = "dblp"
+
+        def __init__(self, responses):
+            self.couch = Couch(responses)
+
+    timeout = Response(500, {"error": "timeout", "reason": "..."})
+    target = Target([timeout, timeout, Response(200, {"rows": []})])
+    dblp_indexes.couch_wait(target, "by_year", "by_year")
+    assert target.couch.calls == 3
+
+    import pytest
+    with pytest.raises(RuntimeError):
+        dblp_indexes.couch_wait(Target([Response(404, {"error": "not_found"})]), "x", "x")

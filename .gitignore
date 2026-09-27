@@ -181,3 +181,15 @@ buildNumber.properties
 # End of https://www.toptal.com/developers/gitignore/api/java,maven,visualstudiocode,intellij
 ### Python ###
 __pycache__/
+.venv/
+.pytest_cache/
+
+### DBLP data ###
+# dblp.xml, dblp.dtd and the generated JSON Lines files live outside the
+# repository (DBLP_DIR); these patterns only guard against accidents.
+dblp.xml
+dblp.xml.gz
+/dblp.dtd
+dblp*.jsonl
+dblp*.jsonl.part
+dblp*.manifest.json

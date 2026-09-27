@@ -1,0 +1,9 @@
+<!-- Minimal DTD of mini.xml. Like the real dblp.dtd, it declares the record
+     content with a parameter entity (%field;) and defines the ISO 8859-1
+     character entities (only those used by mini.xml here). -->
+<!ENTITY % field "author|editor|title|booktitle|pages|year|journal|volume|number|url|ee|cdrom|cite|publisher|note|crossref|isbn|series|school|stream|rel">
+<!ELEMENT article (%field;)*>
+<!ENTITY uuml   "&#252;">
+<!ENTITY atilde "&#227;">
+<!ENTITY szlig  "&#223;">
+<!ENTITY reg    "&#174;">

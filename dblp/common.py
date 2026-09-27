@@ -1,0 +1,221 @@
+"""Shared settings and helpers of the DBLP scripts (part B).
+
+Configuration comes from environment variables, never from files of the
+repository:
+
+  DBLP_DIR          directory of dblp.xml, dblp.dtd and of the generated JSON
+                    Lines file (default: the parent of the repository root)
+  MONGO_INITDB_ROOT_USERNAME, MONGO_INITDB_ROOT_PASSWORD
+                    MongoDB credentials (same names as in docker-compose.yml)
+  COUCHDB_USER, COUCHDB_PASSWORD
+                    CouchDB credentials (same names as in docker-compose.yml)
+  COUCHDB_URL       CouchDB server URL (default: http://localhost:5984)
+  DOCKER_NETWORK    Docker network of the stack (default: docker_benchmark)
+  MONGO_HOST        MongoDB address on that network (default: mongodb:27017)
+  MONGO_IMAGE       image providing mongosh/mongoimport (default: mongo:7.0)
+"""
+
+import datetime
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+COMPOSE_FILE = ROOT_DIR / "docker" / "docker-compose.yml"
+RESULTS_DIR = ROOT_DIR / "results" / "dblp"
+
+JSONL_NAME = "dblp.jsonl"
+
+MONGO_USER_VAR = "MONGO_INITDB_ROOT_USERNAME"
+MONGO_PASSWORD_VAR = "MONGO_INITDB_ROOT_PASSWORD"
+COUCHDB_USER_VAR = "COUCHDB_USER"
+COUCHDB_PASSWORD_VAR = "COUCHDB_PASSWORD"
+
+
+def log(message):
+    print(f"[{datetime.datetime.now():%H:%M:%S}] {message}", file=sys.stderr, flush=True)
+
+
+def die(message):
+    log(f"ERROR: {message}")
+    sys.exit(1)
+
+
+def dblp_dir():
+    """Returns $DBLP_DIR, or the parent of the repository root.
+
+    The default is resolved from the location of this file, not from the
+    current directory, so the scripts can be run from anywhere.
+    """
+    return Path(os.environ.get("DBLP_DIR") or ROOT_DIR.parent).resolve()
+
+
+def manifest_path(jsonl_path):
+    """dblp.jsonl -> dblp.manifest.json (next to the JSON Lines file)."""
+    jsonl_path = Path(jsonl_path)
+    return jsonl_path.with_name(jsonl_path.stem + ".manifest.json")
+
+
+def load_manifest(jsonl_path):
+    path = manifest_path(jsonl_path)
+    if not path.is_file():
+        die(f"missing manifest {path}: run dblp/dblp_to_jsonl.py first")
+    with open(path) as f:
+        return json.load(f)
+
+
+def credentials(user_var, password_var):
+    """Returns (user, password) from the environment, or stops with a hint."""
+    missing = [var for var in (user_var, password_var) if not os.environ.get(var)]
+    if missing:
+        die(f"set {' and '.join(missing)} (the credentials declared in docker/docker-compose.yml)")
+    return os.environ[user_var], os.environ[password_var]
+
+
+def couchdb_url():
+    return os.environ.get("COUCHDB_URL", "http://localhost:5984").rstrip("/")
+
+
+def docker_network():
+    return os.environ.get("DOCKER_NETWORK", "docker_benchmark")
+
+
+def mongo_image():
+    return os.environ.get("MONGO_IMAGE", "mongo:7.0")
+
+
+def check_docker_network():
+    network = docker_network()
+    result = subprocess.run(["docker", "network", "inspect", network],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        die(f"Docker network '{network}' not found (see 'docker network ls'); "
+            "start the databases with scripts/setup.sh --skip-build, or set DOCKER_NETWORK")
+
+
+def image_digest(image):
+    result = subprocess.run(["docker", "image", "inspect", image, "--format",
+                             "{{index .RepoDigests 0}}"], capture_output=True, text=True)
+    return result.stdout.strip() or "unknown"
+
+
+def mongo_tool_command(tool, args, mounts=()):
+    """Command running a MongoDB tool (mongosh, mongoimport, mongoexport) in a
+    throwaway container of the MongoDB image, on the network of the stack.
+
+    The credentials are passed to docker by name (-e VAR), so their values
+    never appear on the docker command line.
+    mounts: (host directory, container directory) pairs, mounted read-only.
+    """
+    credentials(MONGO_USER_VAR, MONGO_PASSWORD_VAR)
+    command = ["docker", "run", "--rm", "--network", docker_network(),
+               "-e", MONGO_USER_VAR, "-e", MONGO_PASSWORD_VAR,
+               "-e", f"MONGO_HOST={os.environ.get('MONGO_HOST', 'mongodb:27017')}"]
+    for source, target in mounts:
+        command += ["-v", f"{source}:{target}:ro"]
+    script = (f'exec {tool} --host "$MONGO_HOST" --username "${MONGO_USER_VAR}" '
+              f'--password "${MONGO_PASSWORD_VAR}" --authenticationDatabase admin "$@"')
+    return command + [mongo_image(), "sh", "-c", script, tool, *args]
+
+
+def mongosh_json(script):
+    """Runs a mongosh script that prints one JSON value, and returns it."""
+    result = subprocess.run(mongo_tool_command("mongosh", ["--quiet", "--eval", script]),
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        die(f"mongosh failed: {result.stderr.strip() or result.stdout.strip()}")
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def mongoexport_documents(database, collection, query):
+    """Returns the documents matching a query, as relaxed Extended JSON
+    (int32 values come back as plain JSON integers)."""
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "query.json").write_text(json.dumps(query))
+        result = subprocess.run(
+            mongo_tool_command("mongoexport",
+                               ["--quiet", "--db", database, "--collection", collection,
+                                "--queryFile", "/query/query.json", "--jsonFormat", "relaxed"],
+                               mounts=[(directory, "/query")]),
+            capture_output=True, text=True)
+    if result.returncode != 0:
+        die(f"mongoexport failed: {result.stderr.strip()}")
+    return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+
+def _read(path):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return "unknown"
+
+
+def power_state():
+    """AC adapter, platform profile and CPU frequency policy of the host."""
+    ac = "unknown"
+    for supply in Path("/sys/class/power_supply").glob("*"):
+        if _read(supply / "type") == "Mains":
+            ac = "yes" if _read(supply / "online") == "1" else "no"
+    cpufreq = Path("/sys/devices/system/cpu/cpu0/cpufreq")
+    return {
+        "power_ac": ac,
+        "power_profile": _read("/sys/firmware/acpi/platform_profile"),
+        "cpu_governor": _read(cpufreq / "scaling_governor"),
+        "cpu_epp": _read(cpufreq / "energy_performance_preference"),
+    }
+
+
+def git_state():
+    def git(*args):
+        result = subprocess.run(["git", "-C", str(ROOT_DIR), *args], capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    status = git("status", "--porcelain")
+    return {"git_commit": commit,
+            "git_dirty": "unknown" if status is None else ("yes" if status else "no")}
+
+
+def host_info():
+    cpu = "unknown"
+    try:
+        with open("/proc/cpuinfo") as f:
+            cpu = next((line.split(":", 1)[1].strip() for line in f
+                        if line.startswith("model name")), "unknown")
+    except OSError:
+        pass
+    return {
+        "python_version": platform.python_version(),
+        "kernel": f"{platform.system()} {platform.release()}",
+        "cpu": cpu,
+        "cpu_count": os.cpu_count(),
+    }
+
+
+def new_results_dir(name):
+    """Creates results/dblp/<date>_<name>/ and returns it."""
+    path = RESULTS_DIR / f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}_{name}"
+    path.mkdir(parents=True)
+    return path
+
+
+def write_meta(path, items):
+    """Writes meta.txt in the key=value format of scripts/bench.sh."""
+    with open(path, "w") as f:
+        for key, value in items.items():
+            f.write(f"{key}={value}\n")
+
+
+def common_meta():
+    """Metadata recorded with every DBLP result, after the specific keys."""
+    return {**git_state(), **host_info(), **power_state(),
+            "official": "no (the machine is not configured for benchmarks yet)"}
+
+
+def write_json(path, value):
+    with open(path, "w") as f:
+        json.dump(value, f, indent=2, ensure_ascii=False)
+        f.write("\n")

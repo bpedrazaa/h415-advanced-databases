@@ -6,7 +6,8 @@
 
 mongoimport runs in a throwaway container of the MongoDB image (docker run
 --rm), on the Docker network of the stack, with the directory of the JSON
-Lines file mounted read-only. Writes are acknowledged with {w: 1, j: true},
+Lines file mounted read-only; in the benchmark client (MONGO_TOOLS=local),
+it runs directly. Writes are acknowledged with {w: 1, j: true},
 as in part A (journal=true): each batch is in the on-disk journal before it
 is acknowledged. The measured time includes the start of the container
 (about a second).
@@ -57,8 +58,10 @@ def collection_stats(database, collection):
 
 
 def mongoimport_version():
-    result = subprocess.run(["docker", "run", "--rm", "--network", "none", common.mongo_image(),
-                             "mongoimport", "--version"], capture_output=True, text=True)
+    command = ["mongoimport", "--version"]
+    if not common.local_mongo_tools():
+        command = ["docker", "run", "--rm", "--network", "none", common.mongo_image(), *command]
+    result = subprocess.run(command, capture_output=True, text=True)
     return result.stdout.splitlines()[0].split()[-1] if result.returncode == 0 else "unknown"
 
 
@@ -105,13 +108,13 @@ def main(argv=None):
         "write_concern": WRITE_CONCERN,
         "mongodb_version": state["version"],
         "mongoimport_version": mongoimport_version(),
-        "mongo_image": common.image_digest(common.mongo_image()),
+        "mongo_tools": common.mongo_tools_origin(),
         **common.common_meta(),
     })
 
     mongoimport_args = [
         "--db", args.database, "--collection", args.collection,
-        "--file", f"/dblp/{jsonl.name}", "--type", "json",
+        "--file", f"{common.tool_dir(jsonl.parent, '/dblp')}/{jsonl.name}", "--type", "json",
         "--numInsertionWorkers", str(args.workers), "--batchSize", str(args.batch_size),
         "--writeConcern", WRITE_CONCERN,
     ] + (["--drop"] if args.drop else [])

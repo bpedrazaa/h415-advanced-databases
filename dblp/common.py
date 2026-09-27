@@ -13,6 +13,8 @@ repository:
   DOCKER_NETWORK    Docker network of the stack (default: docker_benchmark)
   MONGO_HOST        MongoDB address on that network (default: mongodb:27017)
   MONGO_IMAGE       image providing mongosh/mongoimport (default: mongo:7.0)
+  MONGO_TOOLS       "local" to run mongosh/mongoimport/mongoexport directly
+                    (benchmark client) instead of in a throwaway container
 """
 
 import datetime
@@ -128,7 +130,15 @@ def mongo_image():
     return os.environ.get("MONGO_IMAGE", "mongo:7.0")
 
 
+def local_mongo_tools():
+    """True in the benchmark client, which has the MongoDB tools itself
+    (MONGO_TOOLS=local): they run directly, not in a throwaway container."""
+    return os.environ.get("MONGO_TOOLS") == "local"
+
+
 def check_docker_network():
+    if local_mongo_tools():
+        return
     network = docker_network()
     result = subprocess.run(["docker", "network", "inspect", network],
                             capture_output=True, text=True)
@@ -143,23 +153,42 @@ def image_digest(image):
     return result.stdout.strip() or "unknown"
 
 
-def mongo_tool_command(tool, args, mounts=()):
-    """Command running a MongoDB tool (mongosh, mongoimport, mongoexport) in a
-    throwaway container of the MongoDB image, on the network of the stack.
+def mongo_tools_origin():
+    """Where the MongoDB tools come from, for the metadata."""
+    return "local (benchmark client)" if local_mongo_tools() else image_digest(mongo_image())
 
-    The credentials are passed to docker by name (-e VAR), so their values
-    never appear on the docker command line.
-    mounts: (host directory, container directory) pairs, mounted read-only.
+
+def tool_dir(host_dir, container_dir):
+    """Directory where a MongoDB tool sees host_dir: container_dir, where
+    mongo_tool_command mounts it, or host_dir itself with local tools."""
+    return str(host_dir) if local_mongo_tools() else container_dir
+
+
+def mongo_tool_command(tool, args, mounts=()):
+    """Command running a MongoDB tool (mongosh, mongoimport, mongoexport)
+    against the MongoDB of the stack, authenticated.
+
+    By default the tool runs in a throwaway container of the MongoDB image, on
+    the network of the stack; with MONGO_TOOLS=local it runs directly. The
+    credentials are expanded by the shell of the tool from the environment
+    (passed to docker by name, -e VAR), so their values never appear on the
+    docker command line.
+    mounts: (host directory, container directory) pairs, mounted read-only
+    (ignored with local tools); use tool_dir() for the paths in args.
     """
     credentials(MONGO_USER_VAR, MONGO_PASSWORD_VAR)
+    script = (f'exec {tool} --host "${{MONGO_HOST:-mongodb:27017}}" '
+              f'--username "${MONGO_USER_VAR}" --password "${MONGO_PASSWORD_VAR}" '
+              f'--authenticationDatabase admin "$@"')
+    shell = ["sh", "-c", script, tool, *args]
+    if local_mongo_tools():
+        return shell
     command = ["docker", "run", "--rm", "--network", docker_network(),
                "-e", MONGO_USER_VAR, "-e", MONGO_PASSWORD_VAR,
                "-e", f"MONGO_HOST={os.environ.get('MONGO_HOST', 'mongodb:27017')}"]
     for source, target in mounts:
         command += ["-v", f"{source}:{target}:ro"]
-    script = (f'exec {tool} --host "$MONGO_HOST" --username "${MONGO_USER_VAR}" '
-              f'--password "${MONGO_PASSWORD_VAR}" --authenticationDatabase admin "$@"')
-    return command + [mongo_image(), "sh", "-c", script, tool, *args]
+    return command + [mongo_image(), *shell]
 
 
 def mongosh_json(script):
@@ -183,7 +212,8 @@ def mongoexport_documents(database, collection, query):
         result = subprocess.run(
             mongo_tool_command("mongoexport",
                                ["--quiet", "--db", database, "--collection", collection,
-                                "--queryFile", "/query/query.json", "--jsonFormat", "relaxed"],
+                                "--queryFile", f"{tool_dir(directory, '/query')}/query.json",
+                                "--jsonFormat", "relaxed"],
                                mounts=[(directory, "/query")]),
             capture_output=True, text=True)
     if result.returncode != 0:
@@ -215,7 +245,11 @@ def power_state():
 
 def git_state():
     def git(*args):
-        result = subprocess.run(["git", "-C", str(ROOT_DIR), *args], capture_output=True, text=True)
+        try:
+            result = subprocess.run(["git", "-C", str(ROOT_DIR), *args],
+                                    capture_output=True, text=True)
+        except FileNotFoundError:  # git not installed
+            return None
         return result.stdout.strip() if result.returncode == 0 else None
     commit = git("rev-parse", "--short", "HEAD") or "unknown"
     status = git("status", "--porcelain")
@@ -236,7 +270,20 @@ def host_info():
         "kernel": f"{platform.system()} {platform.release()}",
         "cpu": cpu,
         "cpu_count": os.cpu_count(),
+        # What this process may use: a container sees its cpuset and memory limit.
+        "cpus_available": len(os.sched_getaffinity(0)),
+        "memory_limit": cgroup_memory_limit(),
     }
+
+
+def cgroup_memory_limit():
+    """memory.max of the cgroup (v2) of this process: bytes, "max" or "unknown"."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            path = next(line.split(":", 2)[2].strip() for line in f if line.startswith("0::"))
+    except (OSError, StopIteration):
+        return "unknown"
+    return _read(Path("/sys/fs/cgroup") / path.lstrip("/") / "memory.max")
 
 
 def new_results_dir(name):

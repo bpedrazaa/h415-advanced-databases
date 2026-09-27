@@ -226,3 +226,8 @@ def test_dblp_dir_defaults_to_the_parent_of_the_repository(tmp_path, monkeypatch
     assert (common.ROOT_DIR / "dblp" / "common.py").is_file()
     monkeypatch.setenv("DBLP_DIR", str(tmp_path))
     assert common.dblp_dir() == tmp_path.resolve()
+
+
+def test_git_state_without_git(monkeypatch):
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert common.git_state() == {"git_commit": "unknown", "git_dirty": "unknown"}

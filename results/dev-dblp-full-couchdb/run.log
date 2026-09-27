@@ -1,0 +1,26 @@
+[18:26:35] DBLP run: /home/artur/Documents2/Matser1/Advanced Database/advanced-databases/results/dev-dblp-full-couchdb
+openjdk version "21.0.12.1" 2026-08-18 LTS
+OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+[18:26:36] Parameters reused from /dblp/dblp.params.json
+[18:26:36] Starting couchdb alone
+[18:26:36] Stopping mongodb...
+[18:26:36] Starting couchdb...
+[18:26:37] Only couchdb is running.
+[18:26:37] prepare: 8,777,600 documents, no secondary index
+[18:32:57] build: type_year (mango): 379.6 s, 1,966.1 MB
+[19:07:02] build: author (view): 2,044.8 s, 11,484.6 MB
+[19:22:03] build: type_year (view): 901.3 s, 930.2 MB
+[19:35:32] build: year (view): 809.2 s, 865.7 MB
+[19:49:00] build: venue (view): 808.1 s, 658.3 MB
+[19:49:00] index: checking the results of 7 (query, variant) against the expected ones (also the first warm-up)...
+[19:51:26] index: every result matches
+[19:51:27] index: author_search/view: 2 x 20 executions in 0.5 s
+[19:51:35] index: year_type_filter/mango: 2 x 20 executions in 8.1 s
+[19:51:42] index: year_type_filter/view: 2 x 20 executions in 7.0 s
+[19:51:42] index: per_year/view: 2 x 1 executions in 0.1 s
+[19:51:47] index: top_venues/view: 2 x 1 executions in 4.8 s
+[19:55:32] index: top_authors/view: 2 x 1 executions in 225.1 s
+[19:55:33] index: coauthors/view: 2 x 20 executions in 0.8 s
+[19:55:38] index: writes: 2 x (insert, update, delete) of 1000 documents
+[19:55:38] Done: /home/artur/Documents2/Matser1/Advanced Database/advanced-databases/results/dev-dblp-full-couchdb

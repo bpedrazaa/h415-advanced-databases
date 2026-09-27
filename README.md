@@ -30,8 +30,10 @@ advanced-databases/
 │   ├── results.py              # reading/checking of the YCSB JSON exports
 │   └── summarize.py            # CSV tables + charts of a benchmark run
 ├── results/                    # one directory per benchmark run (created by bench.sh)
-│   └── dblp/                   # one directory per DBLP step (load, verify)
-├── dblp/                       # part B: DBLP conversion, loading and verification
+│   └── dblp/                   # one directory per DBLP pipeline step (load, verify)
+├── bench/                      # the runner (both parts): bench.run, part A step, part B queries
+│   └── tests/
+├── dblp/                       # part B: DBLP conversion, sampling, loading and verification
 │   └── tests/
 ├── docs/                       # project notes (état des lieux)
 ├── requirements.txt            # Python dependencies of dblp/ (pinned)
@@ -57,6 +59,18 @@ The three concerns are kept apart: **where** to run (`conf/`), **what** to run
 ---
 
 # Quick start
+
+With the runner ([Runner](#runner)):
+
+```bash
+cp docker/.env.example docker/.env                          # then set the credentials in it
+scripts/setup.sh                                            # databases up + YCSB built
+docker compose -f docker/docker-compose.yml build client    # benchmark client image
+.venv/bin/python -m bench.run ycsb                          # part A, results/<date>_ycsb/
+.venv/bin/python -m bench.run dblp                          # part B (data loaded, see Part B)
+```
+
+With the scripts of part A only, on the host:
 
 ```bash
 cp docker/.env.example docker/.env     # then set the credentials in it
@@ -186,10 +200,8 @@ docker compose -f docker/docker-compose.yml run --rm client python dblp/verify_l
 ```
 
 YCSB runs in it as well, with the host names of the network instead of
-`localhost` (`-p mongodb.url=...@mongodb:27017/...`, `-p
-couchdb.url=http://couchdb:5984`). `scripts/bench.sh` still runs on the host
-(it uses `docker compose exec` and `localhost`): moving part A into the client
-is the next step, with the common runner.
+`localhost`: the [runner](#runner) does it for part A. `scripts/bench.sh`
+still runs on the host (it uses `docker compose exec` and `localhost`).
 
 **Power.** Before measuring: AC power and `powerprofilesctl set performance`.
 The state is recorded in every `meta.txt` of part B (`power_ac`,
@@ -202,6 +214,248 @@ schedulers of CouchDB did any work; new CouchDB databases get `n=1, q=2`; the
 compaction daemon queued 4 jobs and started none; data intact;
 `scripts/bench.sh` on the host, YCSB and `verify_load.py` in the client all
 succeed.
+
+---
+
+# Runner
+
+`bench.run` runs a whole benchmark with one command, for either part, with
+the same infrastructure, resources and metadata:
+
+```bash
+docker compose -f docker/docker-compose.yml build client   # once, and after a change of requirements.txt
+.venv/bin/python -m bench.run ycsb                         # part A (YCSB)
+.venv/bin/python -m bench.run dblp                         # part B (DBLP)
+```
+
+It runs on the host, from the root of the repository (with `docker/.env` in
+place), and drives the infrastructure: only the measured database runs
+(`scripts/start-db.sh`), and it records the metadata of the machine and of
+the containers. The measurements run in the [benchmark client](#benchmark-client)
+(`docker compose run --rm client python -m bench.ycsb|bench.dblp_workload ...`).
+Both databases always get the same parameters.
+
+Each run writes `results/<date>_<part>/`:
+
+| File | Content |
+|---|---|
+| `meta.txt` | date, parameters, git commit, machine, **power state** and `measurement_conditions` (`ok`, or what is wrong: not on AC power, profile other than `performance`), images, CPU sets and memory of the containers, Java of the client; `key=value` like `scripts/bench.sh` |
+| `results.csv` | every measured value, in the format common to both parts (below) |
+| `run.log` | the output of the run |
+| `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it) |
+| `params.json`, `plans-<database>.json`, `ingest-<database>/` | part B: query parameters and expected results, query plans, loads |
+
+Format of `results.csv` (`bench/output.py`), one row per value:
+
+| Column | Part A (YCSB) | Part B (DBLP) |
+|---|---|---|
+| `run`, `part`, `database` | run directory, `ycsb`, `mongodb`/`couchdb` | same, `dblp` |
+| `workload` | `workloada`... | query (`author_search`...), index (`author`...), `writes`, `ingest` |
+| `variant` | — | `primary`, `noindex`, `index` (MongoDB), `mango`, `view` (CouchDB) |
+| `phase` | `load`, `run` | `query`, `index_build`, `write`, `index_refresh`, `ingest` |
+| `operation` | `OVERALL`, `READ`, `UPDATE`, `INSERT`, `SCAN`, `READ-MODIFY-WRITE` | writes: `insert`, `update`, `delete`; index builds: the index |
+| `repetition`, `sample` | repetition, — | repetition, index of the query parameter |
+| `metric`, `value`, `unit` | `throughput_ops_s`, `runtime_ms`, `operations`, `latency_avg_us`, `latency_min_us`, `latency_max_us`, `latency_p95_us`, `latency_p99_us`, `ok`, `failed` | `latency_ms` and `results` (each execution), `duration_s` and `size_bytes` (index builds), `latency_ms` (write batches) |
+
+Part A rows are the summaries YCSB computes for each run; part B rows are
+single executions, so that medians and percentiles are computed afterwards.
+
+## Part A in the runner
+
+`bench.run ycsb` does what `scripts/bench.sh` does, with the same YCSB
+bindings, settings (`conf/*.properties`) and measurements: for each
+repetition, each database and each workload, the database is emptied,
+loaded (every insert must succeed) and benchmarked; failed operations are
+reported, not fatal. The order of the databases alternates between
+repetitions. Differences with `scripts/bench.sh`, which still works on the
+host: YCSB runs in the client (it reaches the databases by their names on
+the Docker network, through a properties file that only replaces the host
+names), only the measured database runs, and the measurements also go to
+`results.csv`.
+
+| Option | Default |
+|---|---|
+| `--databases` | `mongodb,couchdb` |
+| `--workloads` | `workloada` to `workloadf` |
+| `--records`, `--operations`, `--threads` | 100,000, 100,000, 1 |
+| `--repetitions` | 3 (each is a load and a run of every workload: about 5 minutes per CouchDB load) |
+| `--output` | `results/<date>_ycsb` |
+
+## Part B in the runner: queries, indexes, writes
+
+`bench.run dblp` computes the query parameters, then, for each database
+(alone): `prepare` (removes what a stopped run may have left, drops the
+secondary indexes, checks the number of documents), `noindex` (queries,
+then writes, without secondary index), `build` (each index built and timed
+alone), `index` (queries and writes with the indexes).
+
+### Queries
+
+Every query has the same meaning, and returns the same result, in both
+databases (`bench/dblp_queries.py`):
+
+| Query | Result | MongoDB | CouchDB |
+|---|---|---|---|
+| `point_read` | the document with a given `_id` | `find_one({_id})` | `GET /dblp/{id}` |
+| `author_search` | the publications of an author (full documents) | `find({author: a})` | Mango `{author: {$elemMatch: {$eq: a}}}`; view `by_author`, `key=a`, `include_docs` |
+| `year_type_filter` | the publications of a type from year y1 to y2 (full documents) | `find({type, year: {$gte, $lte}})` | Mango `{type, year: {$gte, $lte}}`; view `by_type_year`, `startkey`/`endkey` |
+| `per_year` | number of publications per year | `$group` by year | view `by_year`, `_count`, `group=true` |
+| `top_venues` | the 20 venues (journal, else booktitle) with most publications | `$group` + `$sort` + `$limit` | view `by_venue`, `_count`, `group=true`, top 20 kept by the client |
+| `top_authors` | the 20 authors with most publications | `$unwind` + `$group` + `$sort` + `$limit` | view `by_author`, `_count`, `group=true`, top 20 kept by the client |
+| `coauthors` | co-authors of an author, with their number of joint publications | aggregation (`$match`, `$unwind`, `$group`) | the author's publications (Mango or view), counted by the client |
+
+An author listed twice in a publication counts once everywhere; top lists
+are sorted by count, then by name, so ties are resolved identically.
+
+Variants measured (`primary`: the `_id` index, measured once, without
+secondary indexes):
+
+| Query | MongoDB `noindex` | MongoDB `index` | CouchDB `noindex` (Mango scan) | CouchDB `mango` | CouchDB `view` |
+|---|:-:|:-:|:-:|:-:|:-:|
+| `author_search`, `coauthors` | ✓ | ✓ | ✓ | — (1) | ✓ |
+| `year_type_filter` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `per_year`, `top_venues`, `top_authors` | ✓ | ✓ | — (2) | — (2) | ✓ |
+
+(1) A Mango JSON index indexes the whole value of a field, not the elements
+of an array: it cannot answer "publications whose `author` list contains a"
+(a full-text index would need Nouveau or Clouseau, not part of the image).
+(2) Mango cannot aggregate; without a view, CouchDB has no way to count on
+the server.
+
+### Indexes
+
+| Index | MongoDB | CouchDB |
+|---|---|---|
+| `author` | `author_1` (multikey) | view `by_author` (each author, `_count`) |
+| `type_year` | `type_1_year_1` | Mango JSON index `type_year` and view `by_type_year` |
+| `year` | `year_1` | view `by_year` (`_count`) |
+| `venue` | — | view `by_venue` (`_count`) |
+
+Each index is created alone and timed until it can answer: `createIndex`
+returns once the index is built; a CouchDB view query waits for the view to
+be up to date (CouchDB gives up waiting after 60 s, `[fabric]
+request_timeout`, while the indexer goes on: the query is then sent again).
+Every CouchDB index is a design document of its own. Views are JavaScript
+(the default query server); `_count` is the built-in reduce.
+
+### Method
+
+* **Parameters** (`bench/dblp_params.py`) are drawn from the JSON Lines file
+  with a fixed seed (415), the same for both databases: 100 ids for
+  `point_read`; 20 authors, one author of each of 20 documents drawn at
+  random (an author is drawn in proportion to their publications), for
+  `author_search` and `coauthors`; 20 ranges `(type, y1, y2)` of 1 to 3
+  years among those with 100 to 10,000 publications, for
+  `year_type_filter`; 1,000 documents as templates for the writes. They are
+  cached next to the JSON Lines file (`dblp.params.json`).
+* **Expected results.** The same script computes the expected result of
+  every query from the file. Before any measurement of a step, every query
+  runs once with each of its parameters and its result (count and digest of
+  the ids or of the counts) must be the expected one, or the step stops.
+  The same comparison is made after every measured execution.
+* **Measurements.** The check round is the first warm-up (`--warmup` adds
+  more). Then each (query, variant) runs `--repetitions` times over all its
+  parameters; each execution is timed by the client (`time.perf_counter`,
+  monotonic) from the request to the complete result in Python, documents
+  decoded, client-side work (top 20, co-author counts) included.
+  Scans (`noindex` variants) use `--scan-params` parameters and
+  `--scan-repetitions` repetitions: a scan of CouchDB takes minutes.
+* **Writes.** `--write-batch` documents (copies of the drawn documents with
+  new ids) are inserted, updated (title) and deleted, one batch each, in
+  both states (without, then with indexes); the database ends as it started.
+  MongoDB: `insert_many`, `bulk_write` of `$set`, `delete_many`, with
+  `{w: 1, j: true}`. CouchDB: `_bulk_docs`; an update or a delete first
+  reads the current revisions, as CouchDB requires (2 requests, as in the
+  YCSB binding).
+
+| Option | Default |
+|---|---|
+| `--databases` | `mongodb,couchdb` |
+| `--jsonl`, `--target` | `$DBLP_DIR/dblp.jsonl`, database `dblp` |
+| `--steps`, `--queries` | `prepare,noindex,build,index`, all |
+| `--repetitions`, `--warmup` | 10, 1 |
+| `--scan-params`, `--scan-repetitions` | 3, 3 |
+| `--write-repetitions`, `--write-batch` | 10, 1,000 |
+| `--seed` | 415 |
+| `--ingest` | off: empty the target and load the whole file again, timed (`ingest` rows) |
+| `--output` | `results/<date>_dblp` (development runs: `results/dev-...`, ignored by git) |
+
+### Choices that shape the results
+
+* **Where the work is done.** CouchDB answers the aggregations from views
+  that keep their counts up to date: a query reads precomputed counts, and
+  the work is paid when the index is built and refreshed. MongoDB computes
+  them at every query, and its secondary indexes do not help these `$group`
+  pipelines (the plans show `COLLSCAN`). Query times must be read with the
+  build times.
+* **Index maintenance.** MongoDB updates its indexes during each write.
+  CouchDB updates them when they are next queried: with indexes, the time
+  to bring them up to date after each write batch is measured apart
+  (`index_refresh`), so that write and refresh can be added up.
+* **Top lists.** A CouchDB view cannot sort groups by count: the client
+  reads every group (3.9 million for `top_authors`, by pages of 100,000) and
+  keeps the top 20. MongoDB sorts on the server.
+* **Co-authors.** MongoDB counts them on the server. CouchDB returns the
+  author's publications and the client counts: a view of author pairs would
+  be quadratic in the number of authors of a publication (up to 450).
+* **Bounded results.** Searches return full documents, in both databases;
+  the filter ranges are drawn among those with 100 to 10,000 results so that
+  no query is dominated by the transfer of a huge result.
+* **Clients.** `pymongo` 4.18 (with its C extensions) and `requests` over
+  keep-alive HTTP: each database through its usual Python client, both in
+  the same container.
+
+## Random sample
+
+For development, `dblp/sample_jsonl.py --size N` draws N documents at random
+(seed 415) into `dblp-random-N.jsonl`, with a manifest; unlike `--limit` of
+the converter, it keeps the proportions of the complete file:
+
+```bash
+.venv/bin/python dblp/sample_jsonl.py --size 200000
+docker compose -f docker/docker-compose.yml run --rm client \
+    python dblp/load_mongodb.py --jsonl /dblp/dblp-random-200000.jsonl --database dblp_sample
+docker compose -f docker/docker-compose.yml run --rm client \
+    python dblp/load_couchdb.py --jsonl /dblp/dblp-random-200000.jsonl --database dblp_sample
+.venv/bin/python -m bench.run dblp --jsonl ../dblp-random-200000.jsonl --target dblp_sample \
+    --repetitions 2 --scan-params 2 --scan-repetitions 1 --output results/dev-dblp-sample
+```
+
+### Validation on the complete data (2026-09-27, not official)
+
+`bench.run dblp` was run on the 8,777,600 documents with 2 repetitions,
+1 parameter and 1 repetition for the scans, 2 write repetitions
+(`results/dev-dblp-full`, and `results/dev-dblp-full-couchdb` for the
+CouchDB indexes, after the fix of the 60 s wait), in the `performance`
+power profile. **Every query of every variant returned the expected
+results in both databases.** Orders of magnitude (median per execution):
+
+| Query | MongoDB `noindex` | MongoDB `index` | CouchDB `noindex` | CouchDB `mango` | CouchDB `view` |
+|---|---:|---:|---:|---:|---:|
+| `point_read` (primary) | 0.3 ms | | 1.4 ms | | |
+| `author_search` | 6.2 s | 0.4 ms | 270 s | — | 4.9 ms |
+| `year_type_filter` | 5.5 s | 8.1 ms | 262 s | 121 ms | 99 ms |
+| `per_year` | 9.5 s | 10.0 s | — | — | 56 ms |
+| `top_venues` | 12.4 s | 12.6 s | — | — | 2.4 s |
+| `top_authors` | 73 s | 74 s | — | — | 113 s |
+| `coauthors` | 6.7 s | 1.0 ms | 268 s | — | 6.1 ms |
+
+| Index build | MongoDB | CouchDB |
+|---|---|---|
+| `author` | 51 s, 320 MB | view: 2,045 s, 11.5 GB |
+| `type_year` | 18 s, 49 MB | Mango: 380 s, 2.0 GB; view: 901 s, 930 MB |
+| `year` | 16 s, 49 MB | view: 809 s, 866 MB |
+| `venue` | — | view: 808 s, 658 MB |
+
+Batches of 1,000 documents (median): MongoDB insert / update / delete
+14 / 48 / 9 ms without indexes and 198 / 52 / 33 ms with them (index
+maintenance); CouchDB 80 / 235 / 204 ms without and 88 / 230 / 199 ms with
+them, plus 946 / 541 / 665 ms to bring the views up to date afterwards.
+
+CouchDB index sizes are those of the files right after the build, before
+any compaction (automatic compaction is off): they overstate the space the
+indexes need. The view builds use about 2 of the 4 CPUs of the container:
+one JavaScript process per shard (`q=2`).
 
 ---
 
@@ -502,11 +756,12 @@ mvn test -pl site.ycsb:mongodb-binding,site.ycsb:couchdb-binding -am
 The tests use a separate `ycsb_test` database and read their connection
 settings from `conf/`. They are skipped when a database is not running.
 
-The tests of part B need no database (they run on a small hand-written XML
-file, `dblp/tests/data/mini.xml`, with its own DTD):
+The tests of the runner and of part B need no database (part B runs on a
+small hand-written XML file, `dblp/tests/data/mini.xml`, with its own DTD,
+and on small JSON Lines files written by the tests):
 
 ```bash
-.venv/bin/pytest dblp/tests
+.venv/bin/pytest bench/tests dblp/tests
 ```
 
 ---

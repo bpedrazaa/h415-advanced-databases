@@ -1,7 +1,11 @@
 # YCSB Document Database Benchmark
 
-Benchmark of two document databases, **MongoDB** and **CouchDB**, with a
-customized **YCSB 0.17.0** (only the core and these two bindings).
+Benchmark of two document databases, **MongoDB** and **CouchDB**, in two parts:
+
+* **Part A — YCSB**: synthetic key-value workloads, with a customized
+  **YCSB 0.17.0** (only the core and these two bindings).
+* **Part B — DBLP**: the publications of the DBLP bibliography, loaded
+  identically into both databases (see [Part B — DBLP](#part-b--dblp)).
 
 ---
 
@@ -21,6 +25,11 @@ advanced-databases/
 │   ├── results.py              # reading/checking of the YCSB JSON exports
 │   └── summarize.py            # CSV tables + charts of a benchmark run
 ├── results/                    # one directory per benchmark run (created by bench.sh)
+│   └── dblp/                   # one directory per DBLP step (load, verify)
+├── dblp/                       # part B: DBLP conversion, loading and verification
+│   └── tests/
+├── docs/                       # project notes (état des lieux)
+├── requirements.txt            # Python dependencies of dblp/ (pinned)
 └── YCSB-0.17.0/                # YCSB core + the mongodb and couchdb bindings
 ```
 
@@ -36,6 +45,8 @@ The three concerns are kept apart: **where** to run (`conf/`), **what** to run
 * Maven 3.1+
 * Docker with Compose v2 (`docker compose`)
 * curl, Python 3 (plus `matplotlib` for the charts, optional)
+* Part B: Python 3.12 with the packages of `requirements.txt`, in a virtual
+  environment (see [Part B — DBLP](#part-b--dblp))
 * A bash shell: Linux, macOS, or WSL / Git Bash on Windows
 
 ---
@@ -166,6 +177,232 @@ Choices made so that the two databases are measured on equal terms:
 
 ---
 
+# Part B — DBLP
+
+Realistic documents: the publications of the [DBLP](https://dblp.org/xml/)
+bibliography, converted once into JSON Lines and loaded **identically** into
+both databases. This part covers the conversion, the loading and its
+verification; the queries and their indexes come later.
+
+```text
+dblp.xml + dblp.dtd ──► dblp/dblp_to_jsonl.py ──► dblp.jsonl + dblp.manifest.json
+                                                    │
+                        ┌───────────────────────────┴──────────────────────────┐
+              dblp/load_mongodb.py                                   dblp/load_couchdb.py
+     (mongoimport → dblp.publications)                        (_bulk_docs → database dblp)
+                        └───────────────────────────┬──────────────────────────┘
+                                          dblp/verify_load.py
+```
+
+## Setup
+
+**Data.** `dblp.xml` and `dblp.dtd` stay **outside the repository**, in
+`DBLP_DIR`: by default the parent directory of the repository (resolved from
+the location of the scripts, not from the current directory). The scripts
+never copy, move or modify them; the generated files (3.9 GB) are
+written next to them.
+
+**Python environment** (Python 3.12, packages pinned in `requirements.txt`):
+
+```bash
+uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
+# or, if the python3-venv package is installed:
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+**Configuration**, from environment variables only (no credentials in the
+files of `dblp/`):
+
+| Variable | Default | Used for |
+|---|---|---|
+| `DBLP_DIR` | parent of the repository | `dblp.xml`, `dblp.dtd`, generated files |
+| `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD` | — (required) | MongoDB credentials |
+| `COUCHDB_USER`, `COUCHDB_PASSWORD` | — (required) | CouchDB credentials |
+| `COUCHDB_URL` | `http://localhost:5984` | CouchDB server |
+| `DOCKER_NETWORK` | `docker_benchmark` | network of the stack (`docker network ls`) |
+| `MONGO_HOST` | `mongodb:27017` | MongoDB on that network |
+| `MONGO_IMAGE` | `mongo:7.0` | image providing `mongosh`, `mongoimport`, `mongoexport` |
+
+The credential variables have the names used in `docker/docker-compose.yml`,
+so that a future `.env` file can serve both. Until then, they can be taken
+from the running containers, without writing them anywhere:
+
+```bash
+set -a; eval "$(docker inspect benchmark-mongodb benchmark-couchdb \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  | grep -E '^(MONGO_INITDB_ROOT_USERNAME|MONGO_INITDB_ROOT_PASSWORD|COUCHDB_USER|COUCHDB_PASSWORD)=')"; set +a
+```
+
+## Running the pipeline
+
+```bash
+.venv/bin/python dblp/dblp_to_jsonl.py      # dblp.xml → dblp.jsonl + manifest (~8 min)
+scripts/setup.sh --skip-build               # start the databases
+.venv/bin/python dblp/load_mongodb.py       # → MongoDB dblp.publications
+.venv/bin/python dblp/load_couchdb.py       # → CouchDB dblp (n=1, q=2)
+.venv/bin/python dblp/verify_load.py        # counts + 1,000 documents compared
+```
+
+Every script has a `--help`. To check the whole chain in a minute first, on
+the first 100,000 publications and in separate databases:
+
+```bash
+.venv/bin/python dblp/dblp_to_jsonl.py --limit 100000     # → dblp-sample-100000.jsonl
+.venv/bin/python dblp/load_mongodb.py --jsonl ../dblp-sample-100000.jsonl --database dblp_sample
+.venv/bin/python dblp/load_couchdb.py --jsonl ../dblp-sample-100000.jsonl --database dblp_sample
+.venv/bin/python dblp/verify_load.py  --jsonl ../dblp-sample-100000.jsonl \
+    --mongo-database dblp_sample --couchdb-database dblp_sample
+```
+
+The first publications of `dblp.xml` are not a representative sample (they
+are mostly encyclopedia entries and data sets): `--limit` checks that the
+pipeline works, it does not produce a benchmark sample.
+
+No script deletes data unless asked: `load_mongodb.py` refuses a non-empty
+collection without `--drop`, `load_couchdb.py` an existing database without
+`--recreate`, and the converter an existing output without `--force`.
+
+## Document schema
+
+One document per publication, **the same JSON text in both databases** (the
+JSON Lines file is loaded as it is, and `verify_load.py` checks it):
+
+```json
+{"_id": "journals/ict-express/YadavYPS23", "type": "article", "mdate": "2023-08-28",
+ "author": ["Ashutosh Kumar Yadav", "Suneel Yadav", "Anshul Pandey", "Adão Silva"],
+ "title": "On the secrecy performance of RIS-enabled wireless communications over Nakagami-m fading channels.",
+ "pages": ["452-458"], "year": 2023, "volume": "9", "journal": "ICT Express", "number": "3",
+ "ee": ["https://doi.org/10.1016/j.icte.2022.04.003", "https://www.wikidata.org/entity/Q118211207"],
+ "url": ["db/journals/ict-express/ict-express9.html#YadavYPS23"]}
+```
+
+| JSON field | Type | Rule |
+|---|---|---|
+| `_id` | string | the DBLP `key` (unique, ASCII, never starts with `_`) |
+| `type` | string | the element name: `article`, `inproceedings`, `proceedings`, `book`, `incollection`, `phdthesis`, `mastersthesis`, `data` |
+| `mdate`, `cdate` | string `YYYY-MM-DD` | record attributes; `cdate` only when present (one record); strings, since CouchDB has no date type |
+| `publtype` | list of strings | the tokens of the attribute (`"informal withdrawn"` → `["informal", "withdrawn"]`), only when present |
+| `year` | integer | absent when the record has none (2,647 records) |
+| `author`, `editor`, `ee`, `cite`, `note`, `isbn`, `school`, `cdrom`, `pages`, `url`, `crossref`, `publisher` | **always** a list of strings | in document order, even with one element |
+| `title`, `booktitle`, `journal`, `volume`, `number`, `month`, `series`, `stream`, `rel`, `address`, `publnr`, `chapter` | string | never repeated in the dump |
+
+Absent fields are omitted (never `null` or `[]`). Field names are the XML
+element names, so every field can be traced back to `dblp.dtd`.
+
+Choices, and what they cost:
+
+* **Lists.** A field is a list as soon as it appears twice in one record of
+  the dump. For `pages`, `url`, `crossref` and `publisher` this happens in
+  only 13 records, but always with different values (three publishers of a
+  proceedings, two page ranges of a thesis...): keeping the first value would
+  lose them. The type of a field is the same in every document.
+* **Field attributes are dropped** to keep the documents homogeneous (strings
+  and lists of strings). This loses the ORCID of 8.1 million author entries
+  and 28,000 editor entries, the type of 2.65 million `ee` links (mostly
+  `oa`, open access), `cite@label`, `note@type`, `series@href`, and the
+  content of `rel`, which is in its attributes (8,003 `rel` become `""`). No
+  record is dropped because of it.
+* **Texts are kept as they are**: entities are resolved with the DTD, the
+  inline markup of titles (`<i>`, `<sub>`, `<sup>`, `<tt>`) is removed but
+  its text kept (`Nakagami-<i>m</i>` → `Nakagami-m`, `H<sub>2</sub>O` →
+  `H2O`), and nothing is trimmed or normalized (58 values start or end with a
+  space; `cite` values `"..."`, used by DBLP for unresolved citations, stay).
+* **`www` records are excluded**: the 4,206,236 person pages are not
+  publications.
+* **Strictness.** Anything outside this schema stops the conversion: an
+  unknown record type, field or record attribute, a repeated string field, a
+  year that is not an integer. The counts of a complete conversion must match
+  the inventory of the dump (`EXPECTED_COUNTS` in `dblp_to_jsonl.py`, for the
+  dump of 2026-09-26: 4,461,976 articles, 3,972,553 inproceedings, 157,236
+  phdthesis, 71,215 incollection, 65,566 proceedings, 27,382 data, 21,645
+  books, 27 mastersthesis, **8,777,600 publications**). A new dump means a
+  new inventory.
+
+The conversion streams the XML (`lxml.etree.iterparse`, each record cleared
+once written): memory stays constant, about 40 MB. It passes
+`resolve_entities=True` explicitly: since lxml 5, the default only resolves
+internal entities, and with libxml2 ≥ 2.13 that rejects the parameter
+entities of `dblp.dtd` (`%field;`). The DTD is a local file and the parser
+never uses the network.
+
+The manifest (`dblp.manifest.json`) records the counts per type, the size
+and SHA-256 of `dblp.xml` and of the JSON Lines file, the git commit of the
+converter, its duration and its peak RSS.
+
+## Loading
+
+Both loaders read the same file, with the same defaults: **batches of 1,000
+documents, 1 worker** (`--batch-size`, `--workers`), recorded with the results.
+
+| | MongoDB | CouchDB |
+|---|---|---|
+| Tool | `mongoimport` 100.18.0, in a throwaway `mongo:7.0` container (`docker run --rm`) on the stack network, `DBLP_DIR` mounted read-only | `load_couchdb.py`: `POST /dblp/_bulk_docs` over keep-alive HTTP sessions (`requests`) |
+| Target | database `dblp`, collection `publications` | database `dblp`, created with `n=1` and `q=2` (`--q`) |
+| Durability | write concern `{w: 1, j: true}`: each batch is in the journal on disk before it is acknowledged, as with `journal=true` in part A | each batch is synced to disk before CouchDB answers |
+| Failures | the summary line of `mongoimport` must report 0 failures | every document of every response is checked; failures (conflicts, errors) go to `failures.jsonl` and make the script fail |
+
+* **CouchDB `n=1`.** The node is alone: with the default `n=3`, the write
+  quorum can never be met and CouchDB answers `202 Accepted` instead of
+  `201 Created`. With `n=1` it answers `201` (both codes are accepted and the
+  codes returned are recorded). **`q=2`** is the CouchDB default; the right
+  value for the benchmark is still under discussion.
+* The lines of the file are sent to CouchDB **unchanged** (the request body
+  is built from the raw lines), so the documents cannot differ from the file.
+* `mongoimport` gets the directory of the file at `/dblp` in its container:
+  the `mongo` image declares volumes under `/data`, which a read-only mount
+  there would break.
+* The load times are **not official measurements**: the machine is not yet
+  configured for benchmarks (no resource limits, both databases running,
+  power state recorded but not controlled), and the MongoDB time includes
+  the start of its container (about one second).
+
+## Verification
+
+`verify_load.py` checks the two properties the benchmark relies on:
+
+1. **Complete**: the total, the number of documents of each type, and the
+   number of documents with an integer / absent `year`, in MongoDB and in
+   CouchDB, equal the manifest. MongoDB computes them (an aggregation);
+   CouchDB has no index to do it yet, so every document is read through
+   `_all_docs` (about 10 minutes for the complete file).
+2. **Identical**: 1,000 line numbers are drawn with a fixed seed (415,
+   `--seed`); these documents are compared field by field, values and types,
+   between the file, MongoDB (exported with `mongoexport` in relaxed Extended
+   JSON) and CouchDB (without its `_rev`).
+
+It exits with status 1 and lists the differences otherwise.
+
+## Results
+
+Each step writes a directory `results/dblp/<date>_<step>/`:
+
+| File | Content |
+|---|---|
+| `meta.txt` | parameters, versions, git commit, machine and **power state** (AC adapter, platform profile, CPU governor), in the `key=value` format of `scripts/bench.sh` |
+| `load.json` | documents written/failed, duration, documents/s, database sizes (loaders) |
+| `mongoimport.log`, `failures.jsonl` | log of `mongoimport`; CouchDB failures (only if any) |
+| `verify.json` | count table and sample comparison (verification) |
+
+## First complete run (2026-09-27, not official)
+
+Recorded to check the pipeline end to end, in the conditions of the
+machine at the time: laptop **on battery, `low-power` profile**, no resource
+limits, both databases running, 2 to 3 GB of the host in swap. They show the
+orders of magnitude, they are not benchmark results.
+
+| Step | Result |
+|---|---|
+| Conversion | 8,777,600 publications (4,206,236 `www` skipped), counts = inventory; 471 s; `dblp.jsonl` 3.87 GB; **peak RSS 40 MB** |
+| MongoDB load | 8,777,600 documents, 0 failures; 426 s (20,600 documents/s); data 4.32 GB, on disk 1.93 GB (compressed) + 0.17 GB `_id` index |
+| CouchDB load | 8,777,600 documents, 0 failures, 8,778 requests all answered `201`; 1,398 s (6,300 documents/s); file 7.79 GB before compaction (5.30 GB active, 3.57 GB of documents) |
+| Verification | counts per type, total and year types identical to the manifest in both databases; 1,000 documents identical in the file, MongoDB and CouchDB; 10 min (9.5 min to read CouchDB) |
+
+Results: `results/dblp/2026-09-27_15-58-57_load-mongodb`,
+`results/dblp/2026-09-27_16-06-40_load-couchdb`, `results/dblp/2026-09-27_16-30-13_verify`; the
+manifest of the conversion is next to `dblp.jsonl`.
+
+---
+
 # Tests
 
 With the databases running (`scripts/setup.sh`), from `YCSB-0.17.0/`:
@@ -176,6 +413,13 @@ mvn test -pl site.ycsb:mongodb-binding,site.ycsb:couchdb-binding -am
 
 The tests use a separate `ycsb_test` database and read their connection
 settings from `conf/`. They are skipped when a database is not running.
+
+The tests of part B need no database (they run on a small hand-written XML
+file, `dblp/tests/data/mini.xml`, with its own DTD):
+
+```bash
+.venv/bin/pytest dblp/tests
+```
 
 ---
 

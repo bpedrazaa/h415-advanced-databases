@@ -199,3 +199,9 @@ docker/.env
 
 ### Development runs of bench.run (--output results/dev-...) ###
 results/dev-*/
+
+### Progress of the run in progress (uv run bench status) ###
+results/progress.json
+results/progress.tmp
+### Settings of a custom run ###
+custom.toml

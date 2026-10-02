@@ -19,7 +19,10 @@ and timed separately. Views are written in JavaScript (the default query
 server); _count is the built-in (Erlang) reduce.
 """
 
+import threading
 import time
+
+from dblp import common
 
 MONGO_INDEXES = {
     "author": [("author", 1)],
@@ -70,9 +73,11 @@ def mongo_drop(target):
     target.collection.drop_indexes()  # every index but _id
 
 
-def mongo_build(target):
+def mongo_build(target, on_start=None):
     """Builds each index; yields (logical name, implementation, seconds, bytes)."""
     for name, keys in MONGO_INDEXES.items():
+        if on_start:
+            on_start(name, "_".join(f"{field}_{order}" for field, order in keys))
         started = time.perf_counter()
         index = target.collection.create_index(keys)
         elapsed = time.perf_counter() - started
@@ -103,20 +108,44 @@ def couch_drop(target):
         raise RuntimeError(f"_view_cleanup: HTTP {response.status_code}")
 
 
-def couch_wait(target, ddoc, view):
+def couch_task_progress(target, kind, design_document=None):
+    """Mean progress (%) of the CouchDB tasks of a kind (indexer,
+    database_compaction, view_compaction) on this database, or None."""
+    tasks = [t for t in target.couch.request("GET", "_active_tasks").json()
+             if t.get("type") == kind and target.db in t.get("database", "")
+             and (design_document is None or t.get("design_document") == design_document)]
+    return sum(t.get("progress", 0) for t in tasks) / len(tasks) if tasks else None
+
+
+def couch_wait(target, ddoc, view, item=None):
     """Returns once the view is up to date.
 
     A view query waits for its index to be up to date, but CouchDB answers
     500 "timeout" after its request timeout ([fabric] request_timeout, 60 s):
     the indexer goes on in the background, and the query is sent again.
+    With item, the progress of the indexer is reported meanwhile.
     """
-    while True:
-        response = target.couch.request("GET", f"{target.db}/_design/{ddoc}/_view/{view}",
-                                        params={"limit": 0}, timeout=24 * 3600)
-        if response.status_code == 200:
-            return
-        if response.status_code != 500 or response.json().get("error") != "timeout":
-            raise RuntimeError(f"view {ddoc}: HTTP {response.status_code} {response.text[:300]}")
+    done = threading.Event()
+
+    def report():
+        while not done.wait(2):
+            percent = couch_task_progress(target, "indexer", f"_design/{ddoc}")
+            if percent is not None:
+                common.progress(item, percent, 100)
+
+    reporter = threading.Thread(target=report, daemon=True) if item else None
+    if reporter:
+        reporter.start()
+    try:
+        while True:
+            response = target.couch.request("GET", f"{target.db}/_design/{ddoc}/_view/{view}",
+                                            params={"limit": 0}, timeout=24 * 3600)
+            if response.status_code == 200:
+                return
+            if response.status_code != 500 or response.json().get("error") != "timeout":
+                raise RuntimeError(f"view {ddoc}: HTTP {response.status_code} {response.text[:300]}")
+    finally:
+        done.set()
 
 
 def couch_size(target, ddoc):
@@ -132,27 +161,32 @@ def couch_indexes():
         yield view, view, name, "view"
 
 
-def couch_build(target):
+def couch_build(target, on_start=None):
     """Builds each index; yields (logical name, implementation, seconds, bytes)."""
+    item = lambda name, implementation: f"build/{name}/{implementation}" if on_start else None
     for name, fields in COUCH_MANGO.items():
+        if on_start:
+            on_start(name, "mango")
         started = time.perf_counter()
         response = target.couch.request("POST", f"{target.db}/_index", json={
             "index": {"fields": fields}, "ddoc": name, "name": name, "type": "json"})
         if response.status_code != 200:
             raise RuntimeError(f"Mango index {name}: HTTP {response.status_code} {response.text}")
-        couch_wait(target, name, name)
+        couch_wait(target, name, name, item(name, "mango"))
         yield name, "mango", time.perf_counter() - started, couch_size(target, name)
 
     for view, (name, map_function, reduce_function) in COUCH_VIEWS.items():
         definition = {"map": map_function}
         if reduce_function:
             definition["reduce"] = reduce_function
+        if on_start:
+            on_start(name, "view")
         started = time.perf_counter()
         response = target.couch.request("PUT", f"{target.db}/_design/{view}", json={
             "language": "javascript", "views": {view: definition}})
         if response.status_code not in (201, 202):
             raise RuntimeError(f"view {view}: HTTP {response.status_code} {response.text}")
-        couch_wait(target, view, view)
+        couch_wait(target, view, view, item(name, "view"))
         yield name, "view", time.perf_counter() - started, couch_size(target, view)
 
 
@@ -167,8 +201,9 @@ def drop(target):
     (mongo_drop if target.name == "mongodb" else couch_drop)(target)
 
 
-def build(target):
-    return (mongo_build if target.name == "mongodb" else couch_build)(target)
+def build(target, on_start=None):
+    """on_start(name, implementation) is called before each build."""
+    return (mongo_build if target.name == "mongodb" else couch_build)(target, on_start)
 
 
 def secondary_indexes(target):
@@ -213,30 +248,45 @@ def mongo_sizes(target):
     return rows
 
 
-def _couch_wait_compaction(target, info_path, running):
+def _couch_wait_compaction(target, info_path, running, report=None):
     """Waits for a compaction to start (it may already be over for a small
-    file), then to end."""
+    file), then to end; report(percent) is called meanwhile."""
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline and not running(target._get(info_path)):
         time.sleep(0.2)
     while running(target._get(info_path)):
+        if report:
+            report()
         time.sleep(COMPACTION_POLL)
 
 
-def couch_compact(target):
+def couch_compact(target, item=None):
     """Compacts the database, then the index of every design document."""
     headers = {"Content-Type": "application/json"}
+    ddocs = [ddoc.split("/", 1)[1] for ddoc, _ in couch_design_documents(target)]
+    stages = 1 + len(ddocs)
+
+    def reporter(stage, kind, design_document=None):
+        if not item:
+            return None
+
+        def report():
+            percent = couch_task_progress(target, kind, design_document) or 0
+            common.progress(item, stage + percent / 100, stages)
+        return report
+
     response = target.couch.request("POST", f"{target.db}/_compact", headers=headers)
     if response.status_code != 202:
         raise RuntimeError(f"_compact: HTTP {response.status_code} {response.text[:300]}")
-    _couch_wait_compaction(target, "", lambda info: info["compact_running"])
-    for ddoc, _ in couch_design_documents(target):
-        name = ddoc.split("/", 1)[1]
+    _couch_wait_compaction(target, "", lambda info: info["compact_running"],
+                           reporter(0, "database_compaction"))
+    for stage, name in enumerate(ddocs, start=1):
         response = target.couch.request("POST", f"{target.db}/_compact/{name}", headers=headers)
         if response.status_code != 202:
             raise RuntimeError(f"_compact/{name}: HTTP {response.status_code} {response.text[:300]}")
         _couch_wait_compaction(target, f"_design/{name}/_info",
-                               lambda info: info["view_index"]["compact_running"])
+                               lambda info: info["view_index"]["compact_running"],
+                               reporter(stage, "view_compaction", f"_design/{name}"))
 
 
 def couch_sizes(target):
@@ -250,10 +300,15 @@ def couch_sizes(target):
     return rows
 
 
-def compact(target):
+def compact(target, item=None):
     """Compacts data and indexes; returns the seconds it took."""
     started = time.perf_counter()
-    (mongo_compact if target.name == "mongodb" else couch_compact)(target)
+    if target.name == "mongodb":
+        mongo_compact(target)
+    else:
+        couch_compact(target, item)
+    if item:
+        common.progress(item, 1, 1)
     return time.perf_counter() - started
 
 

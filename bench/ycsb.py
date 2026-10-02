@@ -36,6 +36,7 @@ CONF_DIR = common.ROOT_DIR / "conf"
 DATABASES = ("mongodb", "couchdb")
 DEFAULT_WORKLOADS = ("workloada", "workloadb", "workloadc", "workloadd", "workloade", "workloadf")
 EXPORTER = "site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter"
+STATUS = re.compile(r" \d+ sec: (\d+) operations")
 
 # Measurements of each operation of a YCSB export: (YCSB name, metric, unit).
 OPERATION_METRICS = [
@@ -50,7 +51,7 @@ OPERATION_METRICS = [
 
 def read_properties(path):
     properties = {}
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
@@ -108,8 +109,18 @@ def run_ycsb(phase, database, workload, prefix, records, operations, threads):
                    "-p", f"recordcount={records}", "-p", f"operationcount={operations}",
                    "-threads", str(threads),
                    "-p", f"exporter={EXPORTER}", "-p", f"exportfile={prefix}.json"]
-        with open(f"{prefix}.log", "w") as log:
-            result = subprocess.run(command, cwd=YCSB_HOME, stdout=log, stderr=subprocess.STDOUT)
+        item = f"{workload.name}/{phase}"
+        total = records if phase == "load" else operations
+        with open(f"{prefix}.log", "w", encoding="utf-8") as log, \
+                subprocess.Popen(command, cwd=YCSB_HOME, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                 errors="replace") as result:
+            for line in result.stdout:
+                log.write(line)
+                status = STATUS.search(line)  # every 10 s with -s
+                if status:
+                    common.progress(item, min(int(status.group(1)), total), total)
+        common.progress(item, total, total)
     if result.returncode != 0:
         common.die(f"YCSB {phase} failed on {database}, see {prefix}.log")
     return ycsb_results.load_metrics(f"{prefix}.json")

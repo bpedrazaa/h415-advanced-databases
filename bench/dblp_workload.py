@@ -68,12 +68,12 @@ class Workload:
     def __init__(self, args):
         self.args = args
         self.target = make_target(args.database, args.target)
-        with open(args.params) as f:
+        with open(args.params, encoding="utf-8") as f:
             self.params = json.load(f)
         self.results = ResultWriter(args.run_dir, part="dblp", database=args.database)
         self.queries = args.queries.split(",") if args.queries else list(QUERIES)
         self.plans_path = Path(args.run_dir) / f"plans-{args.database}.json"
-        self.plans = json.loads(self.plans_path.read_text()) if self.plans_path.exists() else {}
+        self.plans = json.loads(self.plans_path.read_text(encoding="utf-8")) if self.plans_path.exists() else {}
 
     # -- measurement plan ----------------------------------------------------
 
@@ -109,23 +109,32 @@ class Workload:
         """Runs every query of the step once and compares its results."""
         common.log(f"{step}: checking the results of {len(items)} (query, variant) "
                    "against the expected ones (also the first warm-up)...")
+        total, done = sum(len(parameters) for _, _, parameters, _ in items), 0
         for query, variant, parameters, _ in items:
             for parameter in parameters:
                 self.execute(query, variant, parameter)
+                done += 1
+                common.progress(f"{step}/check", done, total)
             self.plans.setdefault(step, {})[f"{query}/{variant}"] = \
                 self.target.plan(query, variant, parameters[0])
-        self.plans_path.write_text(json.dumps(self.plans, indent=2, ensure_ascii=False) + "\n")
+        self.plans_path.write_text(json.dumps(self.plans, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         common.log(f"{step}: every result matches")
 
     def measure(self, step, items):
         for query, variant, parameters, repetitions in items:
+            item = f"{step}/{query}/{variant}"
+            total, done = (self.args.warmup - 1 + repetitions) * len(parameters), 0
             for _ in range(self.args.warmup - 1):
                 for parameter in parameters:
                     self.execute(query, variant, parameter)
+                    done += 1
+                    common.progress(item, done, total)
             started = time.perf_counter()
             for repetition in range(1, repetitions + 1):
                 for sample, parameter in enumerate(parameters):
                     elapsed, count = self.execute(query, variant, parameter)
+                    done += 1
+                    common.progress(item, done, total)
                     for metric, value, unit in (("latency_ms", elapsed * 1000, "ms"),
                                                 ("results", count, "count")):
                         self.results.write(workload=query, variant=variant, phase="query",
@@ -148,6 +157,7 @@ class Workload:
         started = time.perf_counter()
         for sample, parameter in enumerate(parameters):
             elapsed, count = self.execute(query, variant, parameter)
+            common.progress(f"cold/{query}/{variant}", sample + 1, len(parameters))
             for metric, value, unit in (("latency_ms", elapsed * 1000, "ms"),
                                         ("results", count, "count")):
                 self.results.write(workload=query, variant=variant, phase="query", cache="cold",
@@ -160,7 +170,7 @@ class Workload:
         """Compacts (unless --no-compact) and records the size of the data and
         of each index."""
         if not self.args.no_compact:
-            seconds = indexes.compact(self.target)
+            seconds = indexes.compact(self.target, item=f"{state}/compaction")
             self.results.write(workload="all", variant=state, phase="compaction", repetition=1,
                                metric="duration_s", value=seconds, unit="s")
             common.log(f"{state}: compaction in {seconds:,.1f} s")
@@ -199,7 +209,10 @@ class Workload:
             self.writes(step, indexed)
 
     def build(self):
-        for name, implementation, seconds, size in indexes.build(self.target):
+        starting = lambda name, implementation: common.progress(
+            f"build/{name}/{implementation}", 0, 1)
+        for name, implementation, seconds, size in indexes.build(self.target, starting):
+            common.progress(f"build/{name}/{implementation}", 1, 1)
             variant = implementation if self.target.name == "couchdb" else "index"
             for metric, value, unit in (("duration_s", seconds, "s"), ("size_bytes", size, "bytes")):
                 self.results.write(workload=name, variant=variant, phase="index_build",
@@ -212,6 +225,7 @@ class Workload:
         templates = self.params["write_templates"]
         run = Path(self.args.run_dir).name
         for repetition in range(1, self.args.write_repetitions + 1):
+            common.progress(f"{step}/writes", repetition - 1, self.args.write_repetitions)
             documents = [{**copy.deepcopy(doc), "_id": f"{WRITE_PREFIX}{run}/{step}/{repetition:02d}/{i:04d}"}
                          for i, doc in enumerate(templates)]
             for operation, seconds in write_batch(self.target, documents,
@@ -221,6 +235,7 @@ class Workload:
                                    operation=operation.replace("+refresh", ""),
                                    repetition=repetition, metric="latency_ms",
                                    value=seconds * 1000, unit="ms")
+        common.progress(f"{step}/writes", self.args.write_repetitions, self.args.write_repetitions)
         common.log(f"{step}: writes: {self.args.write_repetitions} x (insert, update, delete) "
                    f"of {len(templates)} documents")
 

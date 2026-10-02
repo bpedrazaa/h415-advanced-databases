@@ -106,7 +106,8 @@ class MongoDB:
                                   authSource="admin", w=1, journal=True)
         self.collection = self.client[database][collection]
 
-    def variants(self, query, indexed):
+    @staticmethod
+    def variants(query, indexed):
         if query == "point_read":
             return ["primary"]
         return ["index" if indexed else "noindex"]
@@ -225,7 +226,8 @@ class CouchDB:
         self.couch = common.CouchDB()
         self.db = self.couch.db_path(database)
 
-    def variants(self, query, indexed):
+    @staticmethod
+    def variants(query, indexed):
         if query == "point_read":
             return ["primary"]
         if not indexed:

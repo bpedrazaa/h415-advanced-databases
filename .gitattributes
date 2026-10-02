@@ -1,0 +1,8 @@
+# Line endings: LF everywhere, so that the scripts run in the Linux containers
+# (YCSB's bin/ycsb.sh...) still work when the repository is cloned on Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+# Results are kept byte for byte (Python's csv module writes CRLF on every system).
+*.csv -text
+*.png binary
+*.jar binary

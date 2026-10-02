@@ -18,7 +18,7 @@ _NOT_OPERATIONS = ("OVERALL", "CLEANUP")
 
 def load_metrics(path):
     """Returns {metric: {measurement: value}} for a YCSB JSON export."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         rows = json.load(f)
     metrics = {}
     for row in rows:

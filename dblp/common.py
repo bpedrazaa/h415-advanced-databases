@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -51,6 +52,22 @@ def die(message):
     sys.exit(1)
 
 
+_progress_times = {}
+
+
+def progress(item, done, total, every=0.5):
+    """Reports the progress of an item to the runner (bench/progress.py) when
+    it runs this script (BENCH_PROGRESS=1): a marker line on the standard
+    output, at most every `every` seconds per item, and always at the end."""
+    if os.environ.get("BENCH_PROGRESS") != "1":
+        return
+    now = time.monotonic()
+    if done < total and now - _progress_times.get(item, -every) < every:
+        return
+    _progress_times[item] = now
+    print("@@progress " + json.dumps({"item": item, "done": done, "total": total}), flush=True)
+
+
 def now_iso():
     """Current local time, in the format of `date -Iseconds` (scripts/bench.sh)."""
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -75,7 +92,7 @@ def load_manifest(jsonl_path):
     path = manifest_path(jsonl_path)
     if not path.is_file():
         die(f"missing manifest {path}: run dblp/dblp_to_jsonl.py first")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -141,7 +158,7 @@ def check_docker_network():
         return
     network = docker_network()
     result = subprocess.run(["docker", "network", "inspect", network],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         die(f"Docker network '{network}' not found (see 'docker network ls'); "
             "start the databases with scripts/setup.sh --skip-build, or set DOCKER_NETWORK")
@@ -149,7 +166,7 @@ def check_docker_network():
 
 def image_digest(image):
     result = subprocess.run(["docker", "image", "inspect", image, "--format",
-                             "{{index .RepoDigests 0}}"], capture_output=True, text=True)
+                             "{{index .RepoDigests 0}}"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return result.stdout.strip() or "unknown"
 
 
@@ -198,7 +215,7 @@ def mongosh_json(script):
     would print 64-bit integers (sizes above 4 GB) as {high, low} objects.
     """
     result = subprocess.run(mongo_tool_command("mongosh", ["--quiet", "--eval", script]),
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         die(f"mongosh failed: {result.stderr.strip() or result.stdout.strip()}")
     return json.loads(result.stdout.strip().splitlines()[-1])
@@ -208,14 +225,14 @@ def mongoexport_documents(database, collection, query):
     """Returns the documents matching a query, as relaxed Extended JSON
     (int32 values come back as plain JSON integers)."""
     with tempfile.TemporaryDirectory() as directory:
-        Path(directory, "query.json").write_text(json.dumps(query))
+        Path(directory, "query.json").write_text(json.dumps(query), encoding="utf-8")
         result = subprocess.run(
             mongo_tool_command("mongoexport",
                                ["--quiet", "--db", database, "--collection", collection,
                                 "--queryFile", f"{tool_dir(directory, '/query')}/query.json",
                                 "--jsonFormat", "relaxed"],
                                mounts=[(directory, "/query")]),
-            capture_output=True, text=True)
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         die(f"mongoexport failed: {result.stderr.strip()}")
     return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
@@ -223,31 +240,78 @@ def mongoexport_documents(database, collection, query):
 
 def _read(path):
     try:
-        return Path(path).read_text().strip()
+        return Path(path).read_text(encoding="utf-8").strip()
     except OSError:
         return "unknown"
 
 
+# Windows power schemes (powercfg), by GUID: their names are translated.
+WINDOWS_SCHEMES = {
+    "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c": "performance",       # High performance
+    "e9a42b02-d5df-448d-aa00-03f14749eb61": "performance",       # Ultimate Performance
+    "381b4222-f694-41f0-9685-ff5bb260df2e": "balanced",
+    "a1841308-3541-4fab-bc81-f71556f20b4a": "power-saver",
+}
+
+
+def windows_profile(powercfg_output):
+    """Profile of the active Windows power scheme, from `powercfg /getactivescheme`."""
+    text = powercfg_output.lower()
+    return next((name for guid, name in WINDOWS_SCHEMES.items() if guid in text), "unknown")
+
+
+def _command(*args):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
+
+
 def power_state():
-    """AC adapter, platform profile and CPU frequency policy of the host."""
-    ac = "unknown"
-    for supply in Path("/sys/class/power_supply").glob("*"):
-        if _read(supply / "type") == "Mains":
-            ac = "yes" if _read(supply / "online") == "1" else "no"
-    cpufreq = Path("/sys/devices/system/cpu/cpu0/cpufreq")
-    return {
-        "power_ac": ac,
-        "power_profile": _read("/sys/firmware/acpi/platform_profile"),
-        "cpu_governor": _read(cpufreq / "scaling_governor"),
-        "cpu_epp": _read(cpufreq / "energy_performance_preference"),
-    }
+    """AC adapter and power profile of the machine (Linux, Windows, macOS;
+    "unknown" for what cannot be read), plus the CPU frequency policy on Linux.
+
+    power_profile is "performance" when the machine is set for performance
+    (Linux platform profile, Windows high/ultimate performance scheme).
+    """
+    state = {"power_ac": "unknown", "power_profile": "unknown",
+             "cpu_governor": "unknown", "cpu_epp": "unknown"}
+    system = platform.system()
+    if system == "Linux":
+        for supply in Path("/sys/class/power_supply").glob("*"):
+            if _read(supply / "type") == "Mains":
+                state["power_ac"] = "yes" if _read(supply / "online") == "1" else "no"
+        cpufreq = Path("/sys/devices/system/cpu/cpu0/cpufreq")
+        state.update(power_profile=_read("/sys/firmware/acpi/platform_profile"),
+                     cpu_governor=_read(cpufreq / "scaling_governor"),
+                     cpu_epp=_read(cpufreq / "energy_performance_preference"))
+    elif system == "Windows":
+        import ctypes
+
+        class SystemPowerStatus(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                        ("BatteryLifePercent", ctypes.c_ubyte), ("Reserved", ctypes.c_ubyte),
+                        ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+        status = SystemPowerStatus()
+        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+            state["power_ac"] = {0: "no", 1: "yes"}.get(status.ACLineStatus, "unknown")
+        state["power_profile"] = windows_profile(_command("powercfg", "/getactivescheme"))
+    elif system == "Darwin":
+        battery = _command("pmset", "-g", "batt")
+        if battery:
+            state["power_ac"] = "yes" if "AC Power" in battery else "no"
+        if "lowpowermode         1" in _command("pmset", "-g"):
+            state["power_profile"] = "low-power"
+    return state
 
 
 def git_state():
     def git(*args):
         try:
             result = subprocess.run(["git", "-C", str(ROOT_DIR), *args],
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
         except FileNotFoundError:  # git not installed
             return None
         return result.stdout.strip() if result.returncode == 0 else None
@@ -257,21 +321,37 @@ def git_state():
             "git_dirty": "unknown" if status is None else ("yes" if status else "no")}
 
 
+def cpu_model():
+    system = platform.system()
+    if system == "Linux":
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as f:
+                return next((line.split(":", 1)[1].strip() for line in f
+                             if line.startswith("model name")), "unknown")
+        except OSError:
+            return "unknown"
+    if system == "Windows":
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                 r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+        except OSError:
+            return platform.processor() or "unknown"
+    if system == "Darwin":
+        return _command("sysctl", "-n", "machdep.cpu.brand_string").strip() or "unknown"
+    return platform.processor() or "unknown"
+
+
 def host_info():
-    cpu = "unknown"
-    try:
-        with open("/proc/cpuinfo") as f:
-            cpu = next((line.split(":", 1)[1].strip() for line in f
-                        if line.startswith("model name")), "unknown")
-    except OSError:
-        pass
     return {
         "python_version": platform.python_version(),
         "kernel": f"{platform.system()} {platform.release()}",
-        "cpu": cpu,
+        "cpu": cpu_model(),
         "cpu_count": os.cpu_count(),
         # What this process may use: a container sees its cpuset and memory limit.
-        "cpus_available": len(os.sched_getaffinity(0)),
+        "cpus_available": (len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
+                           else os.cpu_count()),
         "memory_limit": cgroup_memory_limit(),
     }
 
@@ -279,7 +359,7 @@ def host_info():
 def cgroup_memory_limit():
     """memory.max of the cgroup (v2) of this process: bytes, "max" or "unknown"."""
     try:
-        with open("/proc/self/cgroup") as f:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
             path = next(line.split(":", 2)[2].strip() for line in f if line.startswith("0::"))
     except (OSError, StopIteration):
         return "unknown"
@@ -295,7 +375,7 @@ def new_results_dir(name, path=None):
 
 def write_meta(path, items):
     """Writes meta.txt in the key=value format of scripts/bench.sh."""
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for key, value in items.items():
             f.write(f"{key}={value}\n")
 
@@ -307,6 +387,6 @@ def common_meta():
 
 
 def write_json(path, value):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(value, f, indent=2, ensure_ascii=False)
         f.write("\n")

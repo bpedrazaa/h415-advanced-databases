@@ -1,4 +1,5 @@
-# Build context of docker/client/Dockerfile: it only needs requirements.txt
+# Build context of docker/client/Dockerfile: it only needs the Python lock
 # (the repository is mounted at run time).
 *
-!requirements.txt
+!pyproject.toml
+!uv.lock

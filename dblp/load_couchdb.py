@@ -164,7 +164,7 @@ def main(argv=None):
                f"{args.workers} worker(s))")
     started = time.monotonic()
     next_progress = PROGRESS_EVERY
-    with open(output / "failures.jsonl", "w") as failures, \
+    with open(output / "failures.jsonl", "w", encoding="utf-8") as failures, \
             ThreadPoolExecutor(max_workers=args.workers) as pool:
         stats = BulkStats(failures)
         pending = set()
@@ -173,6 +173,7 @@ def main(argv=None):
             nonlocal next_progress
             for future in futures:
                 stats.add(*future.result())
+            common.progress("load/couchdb", stats.sent, manifest["total"])
             if stats.sent >= next_progress:
                 rate = stats.sent / (time.monotonic() - started)
                 common.log(f"{stats.sent:,} documents ({rate:,.0f}/s)")

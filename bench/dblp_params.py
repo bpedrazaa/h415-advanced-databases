@@ -172,7 +172,7 @@ def main(argv=None):
               "total": manifest["total"], "seed": args.seed, "settings": settings}
 
     if args.cache and args.cache.is_file():
-        with open(args.cache) as f:
+        with open(args.cache, encoding="utf-8") as f:
             cached = json.load(f)
         if {key: cached.get(key) for key in header} == header:
             common.log(f"Parameters reused from {args.cache}")

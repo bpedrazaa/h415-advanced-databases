@@ -29,7 +29,6 @@ import json
 import os
 import platform
 import re
-import resource
 import sys
 import time
 from collections import Counter
@@ -192,6 +191,15 @@ class HashingWriter:
         self.size += len(data)
 
 
+def peak_rss():
+    """Peak resident memory of this process, in MB (None where unavailable)."""
+    try:
+        import resource  # Unix only (the conversion runs in the Linux client)
+    except ImportError:
+        return None
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
 def file_sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -246,7 +254,7 @@ def main(argv=None):
         partial.unlink(missing_ok=True)
         raise
     elapsed = time.monotonic() - started
-    peak_rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    peak_rss_mb = peak_rss()
 
     if args.limit is None:
         differences = check_counts(result["counts"])
@@ -274,7 +282,7 @@ def main(argv=None):
         "skipped": result["skipped"],
         "documents_without_year": result["documents_without_year"],
         "elapsed_s": round(elapsed, 1),
-        "peak_rss_mb": round(peak_rss_mb, 1),
+        "peak_rss_mb": round(peak_rss_mb, 1) if peak_rss_mb is not None else None,
         "python": platform.python_version(),
         "lxml": etree.__version__,
         "schema": {
@@ -286,7 +294,8 @@ def main(argv=None):
     })
 
     common.log(f"{total:,} publications written in {elapsed:,.0f} s "
-               f"({writer.size / 1e9:.2f} GB), peak RSS {peak_rss_mb:,.0f} MB, "
+               f"({writer.size / 1e9:.2f} GB), peak RSS "
+               f"{f'{peak_rss_mb:,.0f} MB' if peak_rss_mb is not None else 'n/a'}, "
                f"count check: {count_check}")
     common.log(f"Manifest: {manifest}")
 

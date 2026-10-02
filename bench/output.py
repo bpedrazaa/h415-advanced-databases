@@ -45,7 +45,7 @@ class ResultWriter:
         if unknown:
             raise ValueError(f"unknown result columns: {sorted(unknown)}")
         new = not self.path.exists() or self.path.stat().st_size == 0
-        with open(self.path, "a", newline="") as f:
+        with open(self.path, "a", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=FIELDS, restval="")
             if new:
                 writer.writeheader()
@@ -55,6 +55,6 @@ class ResultWriter:
 def read_results(path):
     """Rows of a results.csv, with value as a float. Files written before a
     column existed get it empty."""
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         return [{**{field: "" for field in FIELDS}, **row, "value": float(row["value"])}
                 for row in csv.DictReader(f)]

@@ -28,6 +28,7 @@ from pathlib import Path
 import common
 
 WRITE_CONCERN = "{w: 1, j: true}"
+PERCENT = re.compile(r"\((\d+(?:\.\d+)?)%\)")
 IMPORTED = re.compile(r"(\d+) document\(s\) imported successfully\. "
                       r"(\d+) document\(s\) failed to import\.")
 
@@ -61,7 +62,7 @@ def mongoimport_version():
     command = ["mongoimport", "--version"]
     if not common.local_mongo_tools():
         command = ["docker", "run", "--rm", "--network", "none", common.mongo_image(), *command]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return result.stdout.splitlines()[0].split()[-1] if result.returncode == 0 else "unknown"
 
 
@@ -128,12 +129,15 @@ def main(argv=None):
                f"{args.workers} worker(s), write concern {WRITE_CONCERN})")
     started = time.monotonic()
     imported = failed = None
-    with open(output / "mongoimport.log", "w") as log_file, \
+    with open(output / "mongoimport.log", "w", encoding="utf-8") as log_file, \
             subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True) as process:
+                             text=True, encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
             log_file.write(line)
             sys.stderr.write(line)
+            percent = PERCENT.search(line)  # mongoimport: [###...] db.coll 1.2GB/3.6GB (33.3%)
+            if percent:
+                common.progress("load/mongodb", float(percent.group(1)), 100)
             match = IMPORTED.search(line)
             if match:
                 imported, failed = int(match.group(1)), int(match.group(2))

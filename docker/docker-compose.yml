@@ -2,7 +2,8 @@
 # (YCSB and the scripts of dblp/) next to them on the Docker network.
 #
 # Settings come from docker/.env (not committed, see docker/.env.example):
-# credentials, CPU sets and memory limits. See README "Infrastructure".
+# credentials, CPU sets and memory limits. `uv run bench` computes the
+# resources that are not set there (bench/docker.py). See README "Infrastructure".
 
 # Both databases get the same resources, on the same CPUs: only one of them
 # runs during a measurement (scripts/start-db.sh).
@@ -49,8 +50,12 @@ services:
       - "127.0.0.1:5984:5984"
     volumes:
       - couchdb_data:/opt/couchdb/data
-      # n=1, q=2, no automatic compaction.
-      - ./couchdb.ini:/benchmark/couchdb.ini:ro
+      # n=1, q=2, no automatic compaction. (Bind mounts use the long syntax:
+      # a Windows path such as C:\... would break the short one.)
+      - type: bind
+        source: ./couchdb.ini
+        target: /benchmark/couchdb.ini
+        read_only: true
     # The entrypoint of the image takes ownership of every file under
     # /opt/couchdb and stops on a read-only mount there: the settings are
     # mounted elsewhere and copied into local.d before it runs.
@@ -84,12 +89,17 @@ services:
       MONGO_HOST: mongodb:27017
       MONGO_TOOLS: local          # mongosh/mongoimport of the image, not docker run
       DBLP_DIR: /dblp
+      TZ: ${BENCH_TZ:-UTC}        # local time of the host, set by bench (bench/docker.py)
+      BENCH_PROGRESS: ${BENCH_PROGRESS:-0}
     working_dir: /bench
     volumes:
-      - ..:/bench
-      - ${DBLP_DIR:-../..}:/dblp  # dblp.xml, dblp.dtd and the generated JSON Lines
+      - type: bind
+        source: ..
+        target: /bench
+      - type: bind                # dblp.xml, dblp.dtd and the generated JSON Lines
+        source: ${DBLP_DIR:-../..}
+        target: /dblp
       - client_maven:/home/ubuntu/.m2
-      - /etc/localtime:/etc/localtime:ro  # local time, as on the host (logs, result names)
     networks:
       - benchmark
 

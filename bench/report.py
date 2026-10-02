@@ -74,7 +74,7 @@ def summarize(rows):
 
 
 def write_summary(path, summary):
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(KEYS + STATS)
         for key, stats in summary.items():
@@ -91,7 +91,7 @@ def read_meta(run_dir):
     meta = {}
     path = Path(run_dir) / "meta.txt"
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if "=" in line:
                 key, value = line.split("=", 1)
                 meta[key] = value
@@ -567,7 +567,7 @@ def report(run_dir, output=None, charts=True):
     body, images = (ycsb_report if part == "ycsb" else dblp_report)(run_dir, out, summary, charts)
     text = [f"# Report of {run_dir.name} ({part})", "", conditions, body, ""]
     text += [f"![{image.stem}]({image.name})" for image in images]
-    (out / "report.md").write_text("\n".join(text) + "\n")
+    (out / "report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
     return out
 
 

@@ -31,7 +31,8 @@ advanced-databases/
 │   └── summarize.py            # CSV tables + charts of a benchmark run
 ├── results/                    # one directory per benchmark run (created by bench.sh)
 │   └── dblp/                   # one directory per DBLP pipeline step (load, verify)
-├── bench/                      # the runner (both parts): bench.run, part A step, part B queries
+├── Makefile                    # make setup, data, load, bench-ycsb, bench-dblp, bench, report, sample, test
+├── bench/                      # the runner (both parts): bench.run, part A step, part B queries, report
 │   └── tests/
 ├── dblp/                       # part B: DBLP conversion, sampling, loading and verification
 │   └── tests/
@@ -60,15 +61,19 @@ The three concerns are kept apart: **where** to run (`conf/`), **what** to run
 
 # Quick start
 
-With the runner ([Runner](#runner)):
+With `make` (each target calls the [runner](#runner); `make help` lists them):
 
 ```bash
-cp docker/.env.example docker/.env                          # then set the credentials in it
-scripts/setup.sh                                            # databases up + YCSB built
-docker compose -f docker/docker-compose.yml build client    # benchmark client image
-.venv/bin/python -m bench.run ycsb                          # part A, results/<date>_ycsb/
-.venv/bin/python -m bench.run dblp                          # part B (data loaded, see Part B)
+cp docker/.env.example docker/.env   # then set the credentials in it
+make setup                           # databases, YCSB, client image, Python environment
+make data load                       # DBLP: dblp.xml -> dblp.jsonl, loaded and verified
+make sample                          # the whole chain on reduced data (a few minutes)
+make bench                           # part A then part B (hours, see Reproducing)
+make report                          # tables and charts of the latest runs
 ```
+
+The full procedure, with the conditions of a measurement, is in
+[Reproducing the benchmark](#reproducing-the-benchmark).
 
 With the scripts of part A only, on the host:
 
@@ -123,6 +128,55 @@ results/<date>/
 
 `analysis/summarize.py` averages the repetitions (mean ± standard deviation)
 and prints the tables as Markdown, ready for the report.
+
+---
+
+# Reproducing the benchmark
+
+From a fresh clone, on Linux:
+
+1. **Requirements**: Docker with Compose v2, Java 21 and Maven (YCSB is
+   built on the host by `scripts/setup.sh`), Python 3.12 with `uv` or the
+   `python3-venv` package, `make`. About 40 GB of free disk (DBLP XML and
+   JSON Lines 9 GB, MongoDB 3 GB, CouchDB 8 GB of data and up to 16 GB of
+   indexes before compaction). The resources in `docker/.env.example` assume
+   8 cores / 16 threads and 12 GB of memory: adapt `DB_CPUSET`, `DB_MEMORY`,
+   `CLIENT_CPUSET` to the machine (whole physical cores, see
+   [Infrastructure](#infrastructure)).
+2. **Data**: `dblp.xml.gz` and `dblp.dtd` from <https://dblp.org/xml/>,
+   uncompressed into the parent directory of the repository (or set
+   `DBLP_DIR`). The counts of `EXPECTED_COUNTS` in `dblp/dblp_to_jsonl.py`
+   are those of the dump of 2026-09-26: a newer dump needs its own.
+3. **Settings**: `cp docker/.env.example docker/.env`, then the credentials
+   (the same as in `conf/*.properties`).
+4. **Setup and data** (about an hour, once):
+
+   ```bash
+   make setup        # databases, YCSB, client image, .venv
+   make data         # dblp.xml -> dblp.jsonl (~8 min)
+   make load         # both databases (~30 min) and verification (~10 min)
+   make sample       # check of the whole chain on reduced data (~10 min)
+   ```
+
+5. **Conditions of a measurement**: AC power, `powerprofilesctl set
+   performance`, other applications closed; for cold starts from the disk,
+   the sudo rule of [Cold and warm cache](#cold-and-warm-cache). The runner
+   checks the power state and writes it in `meta.txt`
+   (`measurement_conditions=ok`, or what is wrong).
+6. **Measurements** (hours: run them overnight, or one part at a time):
+
+   ```bash
+   make bench-ycsb                                  # ~3 h with the defaults
+   make bench-dblp ARGS="--drop-caches"             # ~5-6 h with the defaults
+   make report                                      # report/ of both runs
+   ```
+
+   With the defaults, part B spends most of its time in CouchDB: scans
+   without index (~4.5 min each) and view builds (~1.5 h). Every option of
+   [the runner](#runner) can be passed in `ARGS`.
+7. **Results**: commit `results/<date>_ycsb/` and `results/<date>_dblp/`
+   (their `report/` included); `meta.txt` holds everything needed to
+   interpret them.
 
 ---
 
@@ -220,13 +274,19 @@ succeed.
 # Runner
 
 `bench.run` runs a whole benchmark with one command, for either part, with
-the same infrastructure, resources and metadata:
+the same infrastructure, resources and metadata (`make` calls it):
 
 ```bash
 docker compose -f docker/docker-compose.yml build client   # once, and after a change of requirements.txt
-.venv/bin/python -m bench.run ycsb                         # part A (YCSB)
-.venv/bin/python -m bench.run dblp                         # part B (DBLP)
+.venv/bin/python -m bench.run load                         # DBLP data in both databases, if missing (make load)
+.venv/bin/python -m bench.run ycsb                         # part A (make bench-ycsb)
+.venv/bin/python -m bench.run dblp                         # part B (make bench-dblp)
+.venv/bin/python -m bench.run report [RUN...]              # statistics and charts (make report)
 ```
+
+`bench.run load` loads the DBLP data into a database only if it does not
+hold it yet, then verifies both loads; it refuses to replace a target that
+holds other documents without `--force` (a sample target is simply replaced).
 
 It runs on the host, from the root of the repository (with `docker/.env` in
 place), and drives the infrastructure: only the measured database runs
@@ -242,8 +302,9 @@ Each run writes `results/<date>_<part>/`:
 | `meta.txt` | date, parameters, git commit, machine, **power state** and `measurement_conditions` (`ok`, or what is wrong: not on AC power, profile other than `performance`), images, CPU sets and memory of the containers, Java of the client; `key=value` like `scripts/bench.sh` |
 | `results.csv` | every measured value, in the format common to both parts (below) |
 | `run.log` | the output of the run |
-| `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it) |
+| `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it); cold-cache exports are `load-cold-<rep>`, `run-cold-<rep>` |
 | `params.json`, `plans-<database>.json`, `ingest-<database>/` | part B: query parameters and expected results, query plans, loads |
+| `report/` | written by `bench.run report`: `summary.csv`, `report.md`, charts |
 
 Format of `results.csv` (`bench/output.py`), one row per value:
 
@@ -252,10 +313,11 @@ Format of `results.csv` (`bench/output.py`), one row per value:
 | `run`, `part`, `database` | run directory, `ycsb`, `mongodb`/`couchdb` | same, `dblp` |
 | `workload` | `workloada`... | query (`author_search`...), index (`author`...), `writes`, `ingest` |
 | `variant` | — | `primary`, `noindex`, `index` (MongoDB), `mango`, `view` (CouchDB) |
-| `phase` | `load`, `run` | `query`, `index_build`, `write`, `index_refresh`, `ingest` |
-| `operation` | `OVERALL`, `READ`, `UPDATE`, `INSERT`, `SCAN`, `READ-MODIFY-WRITE` | writes: `insert`, `update`, `delete`; index builds: the index |
+| `phase` | `load`, `run` | `query`, `index_build`, `compaction`, `disk`, `write`, `index_refresh`, `ingest` |
+| `operation` | `OVERALL`, `READ`, `UPDATE`, `INSERT`, `SCAN`, `READ-MODIFY-WRITE` | writes: `insert`, `update`, `delete`; index builds and sizes: the index or the data |
+| `cache` | `warm`, `cold` | queries: `warm`, `cold`; empty for the other phases |
 | `repetition`, `sample` | repetition, — | repetition, index of the query parameter |
-| `metric`, `value`, `unit` | `throughput_ops_s`, `runtime_ms`, `operations`, `latency_avg_us`, `latency_min_us`, `latency_max_us`, `latency_p95_us`, `latency_p99_us`, `ok`, `failed` | `latency_ms` and `results` (each execution), `duration_s` and `size_bytes` (index builds), `latency_ms` (write batches) |
+| `metric`, `value`, `unit` | `throughput_ops_s`, `runtime_ms`, `operations`, `latency_avg_us`, `latency_min_us`, `latency_max_us`, `latency_p95_us`, `latency_p99_us`, `ok`, `failed` | `latency_ms` and `results` (each execution), `duration_s` and `size_bytes` (index builds), `duration_s` (compactions), `file_bytes` and `logical_bytes` (disk), `latency_ms` (write batches) |
 
 Part A rows are the summaries YCSB computes for each run; part B rows are
 single executions, so that medians and percentiles are computed afterwards.
@@ -279,15 +341,20 @@ names), only the measured database runs, and the measurements also go to
 | `--workloads` | `workloada` to `workloadf` |
 | `--records`, `--operations`, `--threads` | 100,000, 100,000, 1 |
 | `--repetitions` | 3 (each is a load and a run of every workload: about 5 minutes per CouchDB load) |
+| `--cache` | `warm` (run right after the load); `cold` (the database is restarted between load and run); `both` (see [Cold and warm cache](#cold-and-warm-cache)) |
+| `--drop-caches` | off: with `cold`, also empty the page cache of the host (sudo) |
+| `--sample` | off: 10,000 records and operations, 1 repetition (explicit options win) |
 | `--output` | `results/<date>_ycsb` |
 
 ## Part B in the runner: queries, indexes, writes
 
 `bench.run dblp` computes the query parameters, then, for each database
 (alone): `prepare` (removes what a stopped run may have left, drops the
-secondary indexes, checks the number of documents), `noindex` (queries,
-then writes, without secondary index), `build` (each index built and timed
-alone), `index` (queries and writes with the indexes).
+secondary indexes, checks the number of documents, compacts and measures
+the disk), `noindex` (queries, then writes, without secondary index),
+`build` (each index built and timed alone, then compaction and disk again),
+`index` (queries and writes with the indexes), `cold` (each query of the
+index state right after a restart of the database).
 
 ### Queries
 
@@ -372,10 +439,14 @@ Every CouchDB index is a design document of its own. Views are JavaScript
 |---|---|
 | `--databases` | `mongodb,couchdb` |
 | `--jsonl`, `--target` | `$DBLP_DIR/dblp.jsonl`, database `dblp` |
-| `--steps`, `--queries` | `prepare,noindex,build,index`, all |
+| `--steps`, `--queries` | `prepare,noindex,build,index,cold`, all |
 | `--repetitions`, `--warmup` | 10, 1 |
 | `--scan-params`, `--scan-repetitions` | 3, 3 |
 | `--write-repetitions`, `--write-batch` | 10, 1,000 |
+| `--cold-repetitions` | 3 (restarts before each series) |
+| `--drop-caches` | off: also empty the page cache of the host before each cold series (sudo) |
+| `--no-compact` | off: measure the disk without compacting first |
+| `--sample [N]` | off: the random sample of N documents (100,000), database `dblp_sample`, repetitions 3, scans 1 × 1, writes 3, cold 1 |
 | `--seed` | 415 |
 | `--ingest` | off: empty the target and load the whole file again, timed (`ingest` rows) |
 | `--output` | `results/<date>_dblp` (development runs: `results/dev-...`, ignored by git) |
@@ -405,21 +476,83 @@ Every CouchDB index is a design document of its own. Views are JavaScript
   keep-alive HTTP: each database through its usual Python client, both in
   the same container.
 
-## Random sample
+## Cold and warm cache
 
-For development, `dblp/sample_jsonl.py --size N` draws N documents at random
-(seed 415) into `dblp-random-N.jsonl`, with a manifest; unlike `--limit` of
-the converter, it keeps the proportions of the complete file:
+* **Warm** (all the measurements above): each series runs after a warm-up,
+  the database having just served the same queries (YCSB: the run follows
+  the load at once).
+* **Cold**: the runner stops the database and starts it again right before
+  the series, so its own caches are empty: the WiredTiger cache of MongoDB,
+  the B-tree caches and open files of CouchDB, the JavaScript processes of
+  its views. DBLP: each (query, variant) of the index state runs once over
+  its parameters after its own restart, `--cold-repetitions` times; the
+  `cold` rows are compared with the warm ones (`dblp_cold_warm.png`). YCSB
+  (`--cache cold`): load, restart, run, for each workload.
+* **The page cache of the host** keeps the files of a stopped container (it
+  is not freed with the container). Without `--drop-caches`, "cold" means
+  "database caches empty, files possibly still in memory". With it, the
+  runner also empties the page cache (`sync`, then `3` written to
+  `/proc/sys/vm/drop_caches` through `sudo -n tee`) after stopping the
+  database: a cold start from the disk. It needs a sudo rule, checked
+  before the run starts:
+
+  ```bash
+  echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/tee /proc/sys/vm/drop_caches" \
+    | sudo tee /etc/sudoers.d/bench && sudo chmod 440 /etc/sudoers.d/bench
+  ```
+
+  `meta.txt` records which kind of cold start a run used (`drop_caches`).
+
+## Disk usage
+
+The size of the files depends on their history (CouchDB appends every
+change, including the garbage of a bulk load; WiredTiger keeps freed
+space). Sizes are therefore measured **after an explicit compaction**, of the
+data in `prepare` and of the data and every index after `build` (MongoDB
+`compact`; CouchDB `_compact` of the database and of every design document;
+automatic compaction is off). Rows `phase=disk`: `file_bytes` (on disk:
+MongoDB `storageSize` and index sizes, CouchDB `sizes.file` of the database
+and of each index) and `logical_bytes` (MongoDB uncompressed BSON, CouchDB
+JSON of the documents, or active part of an index). The compaction times are
+recorded too (`phase=compaction`). The `size_bytes` of `index_build` is the
+size right after the build, before compaction.
+
+## Statistics and charts
+
+`bench.run report [RUN...]` (`make report`; by default the latest YCSB and
+DBLP runs) writes `<run>/report/`:
+
+* `summary.csv`: for every (database, workload, variant, phase, operation,
+  cache, metric), the number of values, **median, p95** (linear
+  interpolation between ranks), **min, max**, mean and standard deviation.
+  YCSB: over the repetitions (each value is the summary YCSB computed for one
+  run); DBLP queries: over every execution (all parameters, all
+  repetitions).
+* `report.md`: the tables of the run (YCSB throughput and latencies, DBLP
+  query latencies warm and cold, index builds, disk usage, writes), with
+  the conditions of the run (date, commit, `measurement_conditions`...).
+* Charts, MongoDB in blue and CouchDB in orange everywhere (a pair validated
+  for colour-vision deficiencies): `ycsb_throughput_run.png`,
+  `ycsb_throughput_load.png`, `ycsb_latency_p95.png`,
+  `dblp_query_latency.png` (median and min–p95 per query and variant, log
+  scale: the latencies span from 0.3 ms to minutes), `dblp_cold_warm.png`,
+  `dblp_indexes.png` (build time and size), `dblp_writes.png` (with the
+  index refresh of CouchDB stacked on its writes).
+
+## Quick runs (`--sample`)
+
+`make sample` runs the whole chain on reduced data in a few minutes, into
+`results/dev-...` (ignored by git), and reports it:
 
 ```bash
-.venv/bin/python dblp/sample_jsonl.py --size 200000
-docker compose -f docker/docker-compose.yml run --rm client \
-    python dblp/load_mongodb.py --jsonl /dblp/dblp-random-200000.jsonl --database dblp_sample
-docker compose -f docker/docker-compose.yml run --rm client \
-    python dblp/load_couchdb.py --jsonl /dblp/dblp-random-200000.jsonl --database dblp_sample
-.venv/bin/python -m bench.run dblp --jsonl ../dblp-random-200000.jsonl --target dblp_sample \
-    --repetitions 2 --scan-params 2 --scan-repetitions 1 --output results/dev-dblp-sample
+.venv/bin/python -m bench.run load --sample            # random sample of 100,000 documents, loaded and verified
+.venv/bin/python -m bench.run ycsb --sample            # 10,000 records and operations, 1 repetition
+.venv/bin/python -m bench.run dblp --sample            # every step, fewer repetitions
 ```
+
+The sample is drawn by `dblp/sample_jsonl.py --size N` (seed 415) into
+`dblp-random-N.jsonl`, with a manifest: unlike `--limit` of the converter,
+it keeps the proportions of the complete file.
 
 ### Validation on the complete data (2026-09-27, not official)
 
@@ -745,6 +878,43 @@ manifest of the conversion is next to `dblp.jsonl`.
 
 ---
 
+# Limitations
+
+What the results do and do not show:
+
+* **One machine, one node.** A laptop (8 cores, 12 GB), both databases on a
+  single node, the client on the same host (its own CPUs, the Docker
+  network). Nothing here measures replication, sharding or a real network.
+* **One client thread.** The measurements are latencies of operations run
+  one after the other (and YCSB throughputs at 1 thread), not the behaviour
+  under concurrent load.
+* **Different clients.** Part A: the core of YCSB 0.17.0 is the official
+  one, but the MongoDB binding was rewritten for the Java driver 5.5.1
+  (values stored as strings, writes journaled) and the CouchDB binding is
+  new (HTTP, an update or delete needs a read first). Part B: `pymongo`
+  against `requests`; for CouchDB, part of some queries runs in the client
+  (top 20, co-author counts), and its time is counted. See
+  [Methodology notes](#methodology-notes) and
+  [Choices that shape the results](#choices-that-shape-the-results).
+* **Durability is equal, not free**: every write waits for the disk (MongoDB
+  journal, CouchDB fsync), which makes both slower than their defaults
+  without it.
+* **Cold cache**: database caches empty; the page cache of the host too
+  only with `--drop-caches` (recorded in `meta.txt`).
+* **Index choices**: CouchDB views are JavaScript (the default; Erlang
+  views would build faster), Mango cannot index arrays, `q=2` limits a view
+  build to two processes; MongoDB cannot index the venue expression. Disk
+  sizes are those after compaction.
+* **Few scans**: the queries without index run 3 parameters × 3
+  repetitions by default (a CouchDB scan takes minutes).
+* **Data**: YCSB data (100 MB) fits in memory; DBLP (3.9 GB of JSON, 8.8
+  million documents) does not fit in the 4 GB of a database container. One
+  DBLP dump (2026-09-26).
+* **Runs named `dev-`** in `results/` are development and validation runs,
+  not official measurements.
+
+---
+
 # Tests
 
 With the databases running (`scripts/setup.sh`), from `YCSB-0.17.0/`:
@@ -761,7 +931,7 @@ small hand-written XML file, `dblp/tests/data/mini.xml`, with its own DTD,
 and on small JSON Lines files written by the tests):
 
 ```bash
-.venv/bin/pytest bench/tests dblp/tests
+make test            # or: .venv/bin/pytest bench/tests dblp/tests
 ```
 
 ---

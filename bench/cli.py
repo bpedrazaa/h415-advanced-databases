@@ -10,7 +10,8 @@
                                        your settings (custom.toml, see custom.example.toml)
     uv run bench status                progress of the run in progress (another terminal)
     uv run bench report [RUN...]       statistics and charts (latest runs by default)
-    uv run bench test                  unit tests
+    uv run bench test                  unit tests of the code (no database, < 1 s);
+                                       not the test mode of the benchmark (`run test`)
 
 `run` shows the plan and its estimated duration, asks for confirmation
 (--yes skips it, --plan only shows it), then shows the progress live.
@@ -281,7 +282,8 @@ def main(argv=None):
     commands.add_parser("status", help="progress of the run in progress")
     report = commands.add_parser("report", help="statistics and charts of runs")
     report.add_argument("runs", nargs="*", help="run directories (default: the latest ones)")
-    test = commands.add_parser("test", help="unit tests (pytest)")
+    test = commands.add_parser("test", help="unit tests of the code (no database); "
+                                            "the benchmark's test mode is `run test`")
     test.add_argument("pytest", nargs="*", help="pytest options")
     args = parser.parse_args(argv)
     {"setup": cmd_setup, "data": cmd_data, "load": cmd_load, "run": cmd_run,

@@ -69,7 +69,7 @@ def progress(item, done, total, every=0.5):
 
 
 def now_iso():
-    """Current local time, in the format of `date -Iseconds` (scripts/bench.sh)."""
+    """Current local time, in the format of `date -Iseconds`."""
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
@@ -129,7 +129,7 @@ class CouchDB:
             return self._session().request(method, f"{self.url}/{path}", timeout=timeout, **kwargs)
         except requests.ConnectionError:
             die(f"cannot reach CouchDB at {self.url}: start the databases with "
-                "scripts/setup.sh --skip-build, or set COUCHDB_URL")
+                "`uv run bench setup`, or set COUCHDB_URL")
 
     def version(self):
         return self.request("GET", "").json().get("version", "unknown")
@@ -161,7 +161,7 @@ def check_docker_network():
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         die(f"Docker network '{network}' not found (see 'docker network ls'); "
-            "start the databases with scripts/setup.sh --skip-build, or set DOCKER_NETWORK")
+            "start the databases with `uv run bench setup`, or set DOCKER_NETWORK")
 
 
 def image_digest(image):
@@ -374,7 +374,7 @@ def new_results_dir(name, path=None):
 
 
 def write_meta(path, items):
-    """Writes meta.txt in the key=value format of scripts/bench.sh."""
+    """Writes meta.txt, one key=value line per item."""
     with open(path, "w", encoding="utf-8") as f:
         for key, value in items.items():
             f.write(f"{key}={value}\n")

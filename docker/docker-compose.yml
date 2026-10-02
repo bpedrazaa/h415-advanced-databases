@@ -6,7 +6,7 @@
 # resources that are not set there (bench/docker.py). See README "Infrastructure".
 
 # Both databases get the same resources, on the same CPUs: only one of them
-# runs during a measurement (scripts/start-db.sh).
+# runs during a measurement (`uv run bench` starts only the measured one).
 x-database: &database
   cpuset: "${DB_CPUSET:-8-11}"
   mem_limit: ${DB_MEMORY:-4g}

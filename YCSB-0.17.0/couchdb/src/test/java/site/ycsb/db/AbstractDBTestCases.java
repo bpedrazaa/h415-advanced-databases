@@ -51,7 +51,7 @@ import java.util.Vector;
  * Subclasses provide a client connected to an empty test database. The
  * connection settings are read from the project's {@code conf/} directory,
  * and the tests are skipped when the database server is not running
- * (start it with {@code scripts/setup.sh}).
+ * (start it with {@code uv run bench setup}).
  * </p>
  */
 @SuppressWarnings("boxing")

@@ -1,5 +1,5 @@
 # Python side of the benchmark: the runner (bench/), the DBLP scripts (dblp/)
-# and the analysis of part A (analysis/). Managed with uv, on any system:
+# and the reading of the YCSB exports (analysis/). Managed with uv, on any system:
 #
 #   uv sync               install (Python 3.12 included) into .venv
 #   uv run bench --help   the command of the benchmark (bench/cli.py)

@@ -3,16 +3,15 @@
     python -m bench.ycsb --database mongodb --run-dir results/<run> --repetition 1
         [--workloads workloada,...] [--records N] [--operations N] [--threads N]
 
-For every workload, as scripts/bench.sh does: the benchmark database is
-emptied, loaded (YCSB load phase, every insert must succeed) and benchmarked
-(run phase; failed operations are reported, not fatal). The YCSB bindings,
+For every workload: the benchmark database is emptied, loaded (YCSB load
+phase, every insert must succeed) and benchmarked (run phase; failed
+operations are reported, not fatal). The YCSB bindings,
 their settings (conf/*.properties) and the YCSB measurements are unchanged;
 only the host names differ, since the client reaches the databases on the
 Docker network.
 
-The YCSB exports go to <run>/ycsb/<workload>/<database>/<phase>-<rep>.json
-(the layout of bench.sh: analysis/summarize.py reads <run>/ycsb), and their
-measurements are added to <run>/results.csv.
+The YCSB exports go to <run>/ycsb/<workload>/<database>/<phase>-<rep>.json,
+and their measurements are added to <run>/results.csv.
 
 Cold cache: the runner calls this step with --phases load, restarts the
 database, then calls it with --phases run; with --cache cold, the exports
@@ -78,7 +77,7 @@ def resolve_workload(name):
 
 
 def reset_database(database):
-    """Empties the benchmark database, as scripts/reset.sh does."""
+    """Empties the benchmark database (drops it, or deletes and creates it)."""
     properties = read_properties(CONF_DIR / f"{database}.properties")
     if database == "mongodb":
         name = properties.get("mongodb.database", "ycsb")

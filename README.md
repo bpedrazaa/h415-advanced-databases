@@ -21,15 +21,9 @@ advanced-databases/
 ├── conf/                       # how YCSB connects to each database (client side)
 │   ├── mongodb.properties
 │   └── couchdb.properties
-├── scripts/                    # part A on its own, Linux only (bash): the command `bench` replaces them
-│   ├── setup.sh                # start the databases, prepare CouchDB, build YCSB
-│   ├── bench.sh                # reset → load → run → export, for every combination
-│   ├── reset.sh                # empty the benchmark databases
-│   └── start-db.sh             # start one database, stop the other
 ├── analysis/
-│   ├── results.py              # reading/checking of the YCSB JSON exports
-│   └── summarize.py            # CSV tables + charts of a benchmark run
-├── results/                    # one directory per benchmark run (created by bench.sh)
+│   └── results.py              # reading/checking of the YCSB JSON exports
+├── results/                    # one directory per run and its report (uv run bench run|analyze)
 │   └── dblp/                   # one directory per DBLP pipeline step (load, verify)
 ├── pyproject.toml, uv.lock     # Python project (uv): dependencies pinned, the command `bench`
 ├── bench/                      # the command and the runner, for both parts
@@ -46,12 +40,11 @@ advanced-databases/
 ├── Makefile                    # optional shortcuts for `uv run bench ...`
 ├── dblp/                       # part B: DBLP conversion, sampling, loading and verification
 │   └── tests/
-├── docs/                       # project notes (état des lieux)
 └── YCSB-0.17.0/                # YCSB core + the mongodb and couchdb bindings
 ```
 
 The three concerns are kept apart: **where** to run (`conf/`), **what** to run
-(the workload files) and **how** to run it (`scripts/`). YCSB accepts several
+(the workload files) and **how** to run it (`bench/`). YCSB accepts several
 `-P` files, so a workload and a connection file are simply combined.
 
 ---
@@ -69,9 +62,6 @@ On **Linux, Windows or macOS**, only:
   Linux/macOS: `curl -LsSf https://astral.sh/uv/install.sh | sh`;
   Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
 * About 40 GB of free disk for part B (see [Reproducing](#reproducing-the-benchmark)).
-
-The scripts of `scripts/` (part A alone, the first version of the
-benchmark) still work on Linux and need bash, Java 8+ and Maven on the host.
 
 ---
 
@@ -99,60 +89,6 @@ Not to be confused: `uv run bench test` runs the **unit tests** of the code
 
 The full procedure, with the conditions of a measurement, is in
 [Reproducing the benchmark](#reproducing-the-benchmark).
-
-With the scripts of part A only, on a Linux host (bash, Java, Maven):
-
-```bash
-cp docker/.env.example docker/.env     # then set the credentials in it
-scripts/setup.sh                       # databases up + YCSB built
-scripts/bench.sh                       # full benchmark (long: see below)
-python3 analysis/summarize.py results/<date>
-```
-
-A quick check that everything works (a few seconds per combination):
-
-```bash
-scripts/bench.sh -n 1000 -o 1000 -r 1 workloada
-```
-
-## `scripts/bench.sh`
-
-For every repetition, workload and database, the script empties the database,
-loads it (`load` phase) and benchmarks it (`run` phase). Both phases are
-exported as JSON and checked: the load must insert every record, and failed
-operations of the run are reported.
-
-```text
-scripts/bench.sh [options] [workload...]
-
-  workload             workload file name (looked up in workloads/, then in
-                       YCSB-0.17.0/workloads/) or path. Default: workloada to workloadf.
-  -d, --databases LIST comma-separated databases (default: mongodb,couchdb)
-  -n, --records N      records loaded before each run (default: 100000)
-  -o, --operations N   operations of each run (default: 100000)
-  -t, --threads N      YCSB client threads (default: 1)
-  -r, --repetitions N  repetitions of each (workload, database) (default: 3)
-  -O, --output DIR     output directory (default: results/<date>)
-```
-
-Custom workloads go in a `workloads/` directory at the root of the project;
-they take precedence over the YCSB ones with the same name.
-
-## Results
-
-```text
-results/<date>/
-├── meta.txt                          # parameters, versions, machine, git commit
-├── workloada/mongodb/load-1.json     # YCSB export of each phase and repetition
-├── workloada/mongodb/run-1.json
-├── workloada/mongodb/run-1.log       # YCSB output (ignored by git)
-├── ...
-├── throughput.csv, latency.csv       # written by analysis/summarize.py
-└── throughput_run.png, latency_avg.png, ...
-```
-
-`analysis/summarize.py` averages the repetitions (mean ± standard deviation)
-and prints the tables as Markdown, ready for the report.
 
 ---
 
@@ -383,7 +319,7 @@ exports).
 | Server credentials, CPU sets, memory limits | `docker/.env` (from `docker/.env.example`, ignored by git) |
 | Versions, ports, database settings | `docker/docker-compose.yml`, `docker/couchdb.ini` (see [Infrastructure](#infrastructure)) |
 | Client connection (URL, credentials, database) | `conf/mongodb.properties`, `conf/couchdb.properties` |
-| Size of the benchmark | `scripts/bench.sh` options |
+| Size of the benchmark | the modes: `bench/presets/*.toml`, `custom.toml` (see [Modes and progress](#modes-and-progress)) |
 | Operation mix | workload files |
 
 The credentials of `docker/.env` must be those of `conf/*.properties`. MongoDB
@@ -413,7 +349,7 @@ measurements. Every setting below is in `docker/docker-compose.yml`,
 | Memory | each database 4 GB, client 2 GB, no swap (`memswap_limit` = `mem_limit`) | the same budget for both databases; the page cache of their files is counted in it |
 | MongoDB cache | WiredTiger 1.5 GB (`--wiredTigerCacheSizeGB`) | what MongoDB chooses itself in a 4 GB container (50% of memory − 1 GB), made explicit |
 | CouchDB | `n=1`, `q=2`; automatic compaction and index cleanup off | one copy per document on a single node; two shards per database (the default, one per physical core); compactions are triggered explicitly (before measuring disk usage) instead of at unpredictable times: the compaction daemon still queues jobs, visible in `/_node/_local/_smoosh/status`, but never starts them |
-| One database at a time | `uv run bench` starts only the measured one (`scripts/start-db.sh mongodb` or `couchdb` by hand, on Linux) | both databases have the same CPUs |
+| One database at a time | `uv run bench` starts only the measured one | both databases have the same CPUs |
 | Ports | published on `127.0.0.1` only | they were published on every interface, with the default credentials |
 | Credentials | `docker/.env` | no credentials in the compose file |
 | Shutdown | `stop_grace_period: 1m` | clean shutdowns when a container is restarted for a cold-cache measurement |
@@ -459,8 +395,7 @@ docker compose -f docker/docker-compose.yml run --rm client python dblp/verify_l
 ```
 
 YCSB runs in it as well, with the host names of the network instead of
-`localhost`: the [runner](#runner) does it for part A. `scripts/bench.sh`
-still runs on the host (it uses `docker compose exec` and `localhost`).
+`localhost`: the [runner](#runner) does it for part A.
 
 **Power.** Before measuring: AC power and `powerprofilesctl set performance`.
 The state is recorded in every `meta.txt` of part B (`power_ac`,
@@ -470,9 +405,8 @@ the platform profile reads `unknown` (Docker hides `/sys/firmware`).
 **Checked after the change** (2026-09-27): limits applied (`docker inspect`);
 MongoDB sees 4 cores, a 4096 MB limit and a 1.5 GB cache; only 4 Erlang
 schedulers of CouchDB did any work; new CouchDB databases get `n=1, q=2`; the
-compaction daemon queued 4 jobs and started none; data intact;
-`scripts/bench.sh` on the host, YCSB and `verify_load.py` in the client all
-succeed.
+compaction daemon queued 4 jobs and started none; data intact; YCSB on the
+host and in the client, and `verify_load.py` in the client, all succeed.
 
 ---
 
@@ -509,10 +443,10 @@ Each run writes `results/<date>_<part>/`, and its report
 
 | File | Content |
 |---|---|
-| `meta.txt` | date, parameters, git commit, machine, **power state** and `measurement_conditions` (`ok`, or what is wrong: not on AC power, profile other than `performance`), images, CPU sets and memory of the containers, Java of the client; `key=value` like `scripts/bench.sh` |
+| `meta.txt` | date, parameters, git commit, machine, **power state** and `measurement_conditions` (`ok`, or what is wrong: not on AC power, profile other than `performance`), images, CPU sets and memory of the containers, Java of the client; `key=value` lines |
 | `results.csv` | every measured value, in the format common to both parts (below) |
 | `run.log` | the output of the run |
-| `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it); cold-cache exports are `load-cold-<rep>`, `run-cold-<rep>` |
+| `ycsb/` | part A: YCSB exports and logs, `ycsb/<workload>/<database>/<phase>-<rep>.json` and `.log`; cold-cache exports are `load-cold-<rep>`, `run-cold-<rep>` |
 | `params.json`, `plans-<database>.json`, `ingest-<database>/` | part B: query parameters and expected results, query plans, loads |
 
 Format of `results.csv` (`bench/output.py`), one row per value:
@@ -533,16 +467,16 @@ single executions, so that medians and percentiles are computed afterwards.
 
 ## Part A in the runner
 
-Part A does what `scripts/bench.sh` does, with the same YCSB
-bindings, settings (`conf/*.properties`) and measurements: for each
-repetition, each database and each workload, the database is emptied,
-loaded (every insert must succeed) and benchmarked; failed operations are
-reported, not fatal. The order of the databases alternates between
-repetitions. Differences with `scripts/bench.sh`, which still works on the
-host: YCSB runs in the client (it reaches the databases by their names on
-the Docker network, through a properties file that only replaces the host
-names), only the measured database runs, and the measurements also go to
-`results.csv`.
+Part A runs YCSB with its bindings, settings (`conf/*.properties`) and
+measurements unchanged: for each repetition, each database and each
+workload, the database is emptied, loaded (every insert must succeed) and
+benchmarked; failed operations are reported, not fatal. The order of the
+databases alternates between repetitions. YCSB runs in the client (it
+reaches the databases by their names on the Docker network, through a
+properties file that only replaces the host names), only the measured
+database runs, and the measurements go to `results.csv`. Custom workloads
+go in a `workloads/` directory at the root of the project; they take
+precedence over the YCSB ones with the same name.
 
 Settings (`[ycsb]` of a mode, see [Modes and progress](#modes-and-progress)):
 
@@ -824,9 +758,14 @@ one JavaScript process per shard (`q=2`).
 
 # Running YCSB by hand
 
-Always **load** before **run**, on an empty database (`scripts/reset.sh`):
-a run on an empty database mostly returns `NOT_FOUND`, and a second load fails
-on duplicate keys.
+Always **load** before **run**, on an empty database: a run on an empty
+database mostly returns `NOT_FOUND`, and a second load fails on duplicate
+keys. To empty the benchmark database of one database (`mongodb` or
+`couchdb`; the runner does it before each workload):
+
+```bash
+docker compose -f docker/docker-compose.yml run --rm client python -c "from bench.ycsb import reset_database; reset_database('mongodb')"
+```
 
 Linux / macOS, from `YCSB-0.17.0/`:
 
@@ -1070,7 +1009,7 @@ Each step writes a directory `results/dblp/<date>_<step>/`:
 
 | File | Content |
 |---|---|
-| `meta.txt` | parameters, versions, git commit, machine and **power state** (AC adapter, platform profile, CPU governor), in the `key=value` format of `scripts/bench.sh` |
+| `meta.txt` | parameters, versions, git commit, machine and **power state** (AC adapter, platform profile, CPU governor), as `key=value` lines |
 | `load.json` | documents written/failed, duration, documents/s, database sizes (loaders) |
 | `mongoimport.log`, `failures.jsonl` | log of `mongoimport`; CouchDB failures (only if any) |
 | `verify.json` | count table and sample comparison (verification) |
@@ -1174,7 +1113,7 @@ uv run bench test        # unit tests (pytest)
 | Symptom | Cause |
 |---|---|
 | `[READ], Return=NOT_FOUND` for every operation | the database was not loaded: run `load` before `run` |
-| `[INSERT-FAILED]` on a load | the database was already loaded: `scripts/reset.sh` first |
+| `[INSERT-FAILED]` on a load | the database was already loaded: empty it first, see [Running YCSB by hand](#running-ycsb-by-hand) |
 | MongoDB container restarting in a loop | MongoDB 8 on a recent kernel, see Configuration |
 | `docker compose up` does not become healthy | `docker compose -f docker/docker-compose.yml logs` |
 | CouchDB container exits at once, code 1, no log | a file mounted read-only under `/opt/couchdb`, see [Infrastructure](#infrastructure) |

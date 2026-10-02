@@ -44,13 +44,6 @@ QUERY_LABELS = {
     "top_authors": "the 20 authors with most publications",
     "coauthors": "the co-authors of an author",
 }
-VARIANT_LABELS = {
-    "primary": "by the primary key (_id), both databases",
-    "noindex": "no secondary index: every document is read",
-    "index": "MongoDB, with its secondary indexes (B-trees)",
-    "mango": "CouchDB, Mango query with a JSON index",
-    "view": "CouchDB, MapReduce view",
-}
 
 
 @dataclass
@@ -207,14 +200,6 @@ def dot(ax, x, y, db):
     """A median marker: >= 8 px, 2 px surface ring."""
     ax.plot(x, y, "o", markersize=8, color=COLORS[db], markeredgecolor=SURFACE,
             markeredgewidth=2, zorder=3)
-
-
-def bar_labels(ax, bars, formatter):
-    """Value on the cap of each column."""
-    for bar in bars:
-        height = bar.get_y() + bar.get_height()
-        ax.text(bar.get_x() + bar.get_width() / 2, height, formatter(bar.get_height()),
-                ha="center", va="bottom", fontsize=8, color=INK)
 
 
 def legend(fig, databases, extra=(), dots=False):

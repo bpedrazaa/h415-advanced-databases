@@ -171,7 +171,15 @@ def test_limit(tmp_path):
 def test_check_counts():
     assert conversion.check_counts(MINI_COUNTS, MINI_COUNTS) == []
     differences = conversion.check_counts({**MINI_COUNTS, "article": 2}, MINI_COUNTS)
-    assert differences == ["article: expected 1, got 2"]
+    assert differences == ["article: 1 in the reference, 2 here"]
+
+
+def test_only_a_large_loss_of_records_is_refused():
+    reference = {"article": 100_000, "mastersthesis": 27}
+    assert conversion.missing_records({"article": 101_000, "mastersthesis": 20}, reference) == []
+    assert conversion.missing_records({"article": 91_000}, reference) == []  # tiny types: not checked
+    assert conversion.missing_records({"article": 89_999, "mastersthesis": 27}, reference) == [
+        "article: 89,999 instead of about 100,000"]
 
 
 @pytest.fixture
@@ -199,8 +207,18 @@ def test_main_writes_the_output_and_its_manifest(workdir, monkeypatch):
     assert not list(workdir.glob("*.part"))
 
 
-def test_main_fails_when_the_counts_differ_from_the_inventory(workdir):
-    # The real inventory (millions of records) cannot match mini.xml.
+def test_another_dump_is_reported_in_the_manifest(workdir, monkeypatch):
+    # A newer dump: a few more articles than in the reference.
+    monkeypatch.setattr(conversion, "EXPECTED_COUNTS", {**MINI_COUNTS, "article": MINI_COUNTS["article"] - 1})
+    output = workdir / "out.jsonl"
+    conversion.main(["--xml", str(workdir / "mini.xml"), "--output", str(output)])
+    manifest = json.loads((workdir / "out.manifest.json").read_text())
+    assert manifest["count_check"].startswith("another dump than the reference of 2026-09-26: article")
+    assert output.exists()
+
+
+def test_main_fails_when_far_fewer_publications_than_the_reference(workdir):
+    # The real inventory (millions of records) is far above mini.xml: as a truncated file.
     with pytest.raises(SystemExit):
         conversion.main(["--xml", str(workdir / "mini.xml"), "--output", str(workdir / "out.jsonl")])
     assert not (workdir / "out.jsonl").exists()

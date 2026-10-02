@@ -67,11 +67,14 @@ On **Linux, Windows or macOS**, only:
 
 # Quick start
 
-The same commands on Linux, Windows (PowerShell) and macOS:
+Download the DBLP data first: [`dblp.xml.gz`](https://dblp.org/xml/dblp.xml.gz)
+(1.1 GB) and [`dblp.dtd`](https://dblp.org/xml/dblp.dtd), into the parent
+directory of the repository ([Getting the DBLP data](#getting-the-dblp-data)).
+Then, the same commands on Linux, Windows (PowerShell) and macOS:
 
 ```bash
 uv run bench setup        # Docker checked, docker/.env, client image, YCSB built, databases up
-uv run bench data         # DBLP: dblp.xml -> dblp.jsonl (once, ~8 min)
+uv run bench data         # DBLP: dblp.xml.gz -> dblp.jsonl (once, ~10 min)
 uv run bench load         # DBLP data into both databases if missing, verified (~40 min once)
 uv run bench run test     # the benchmark on reduced data (~10 min): does everything work?
 uv run bench run normal   # the complete benchmark (~9-10 h, see Modes)
@@ -105,17 +108,16 @@ on Windows, run them in PowerShell or Windows Terminal):
    reference machine, or less: the resources of the containers adapt), and
    prefer a clone inside WSL (`\\wsl$\...`): files read from a Windows drive
    are slower in the containers.
-2. **Data**: `dblp.xml.gz` and `dblp.dtd` from <https://dblp.org/xml/>,
-   uncompressed into the parent directory of the repository (or set the
-   environment variable `DBLP_DIR`). The counts of `EXPECTED_COUNTS` in
-   `dblp/dblp_to_jsonl.py` are those of the dump of 2026-09-26: a newer
-   dump needs its own.
+2. **Data**: download <https://dblp.org/xml/dblp.xml.gz> (1.1 GB) and
+   <https://dblp.org/xml/dblp.dtd> into the parent directory of the
+   repository; nothing else, `uv run bench data` uncompresses the archive.
+   Details: [Getting the DBLP data](#getting-the-dblp-data).
 3. **Setup and data** (about an hour, once):
 
    ```bash
    uv run bench setup     # creates docker/.env (credentials of conf/*.properties) if missing,
                           # builds the client image and YCSB, starts the databases
-   uv run bench data      # dblp.xml -> dblp.jsonl (~8 min)
+   uv run bench data      # dblp.xml.gz -> dblp.xml -> dblp.jsonl (~10 min)
    uv run bench load      # both databases (~30 min) and verification (~10 min)
    uv run bench run test  # the whole chain on reduced data (~10-15 min)
    ```
@@ -831,6 +833,54 @@ dblp.xml + dblp.dtd ──► dblp/dblp_to_jsonl.py ──► dblp.jsonl + dblp.
                                           dblp/verify_load.py
 ```
 
+## Getting the DBLP data
+
+Two files of the DBLP dump (<https://dblp.org/xml/>, updated every day):
+
+| File | Download | Size |
+|---|---|---|
+| `dblp.xml.gz` | <https://dblp.org/xml/dblp.xml.gz> | 1.1 GB (5.3 GB uncompressed) |
+| `dblp.dtd` | <https://dblp.org/xml/dblp.dtd> | 13 kB |
+
+Put both **in the parent directory of the repository**, next to it (or in
+a directory of your choice, given by the environment variable `DBLP_DIR`):
+
+```text
+Advanced Database/          # any name
+├── advanced-databases/     # this repository
+├── dblp.xml.gz
+└── dblp.dtd
+```
+
+With a web browser (click the links, then move the two files there), or
+from that directory:
+
+```bash
+curl -LO https://dblp.org/xml/dblp.xml.gz    # Windows PowerShell: curl.exe instead of curl
+curl -LO https://dblp.org/xml/dblp.dtd
+```
+
+Then `uv run bench data`, from the repository, uncompresses `dblp.xml.gz`
+into `dblp.xml` (the archive is kept; delete it afterwards to save 1.1 GB)
+and converts it into `dblp.jsonl`: about 10 minutes, 9 GB more on the disk.
+Nothing else is needed, on Linux, Windows or macOS.
+
+* **A file of a few kB instead of 1.1 GB** is the page dblp.org sometimes
+  shows to check that the visitor is not a robot: `bench data` says so.
+  Download it again with a web browser.
+* **Any day's dump works.** The benchmark was developed on the dump of
+  2026-09-26 (8,777,600 publications); a newer one has a few more:
+  `bench data` lists the differences and records them in
+  `dblp.manifest.json` (`count_check`). It stops only if a type of
+  publication has lost more than a tenth of its records (a truncated file).
+  Numbers measured on different dumps are close but not strictly
+  comparable: each run records the fingerprint of its data
+  (`jsonl_sha256` in `meta.txt`), and for results compared across machines
+  the group can share one `dblp.xml.gz`.
+* To check the download (optional): `md5sum dblp.xml.gz` (macOS:
+  `md5 dblp.xml.gz`; Windows: `Get-FileHash -Algorithm MD5 dblp.xml.gz`)
+  must print the value of <https://dblp.org/xml/dblp.xml.gz.md5>.
+
 ## Setup
 
 **Data.** `dblp.xml` and `dblp.dtd` stay **outside the repository**, in
@@ -865,7 +915,7 @@ credentials come from `docker/.env`), so the scripts run there as they are.
 ## Running the pipeline
 
 ```bash
-uv run bench data      # dblp.xml → dblp.jsonl + manifest (~8 min), in the client
+uv run bench data      # dblp.xml.gz → dblp.xml → dblp.jsonl + manifest (~10 min)
 uv run bench load      # → MongoDB dblp.publications and CouchDB dblp (n=1, q=2),
                        #   only where missing, then verify_load.py
 uv run bench load --sample 200000   # a random sample, in the databases dblp_sample
@@ -940,12 +990,13 @@ Choices, and what they cost:
   publications.
 * **Strictness.** Anything outside this schema stops the conversion: an
   unknown record type, field or record attribute, a repeated string field, a
-  year that is not an integer. The counts of a complete conversion must match
-  the inventory of the dump (`EXPECTED_COUNTS` in `dblp_to_jsonl.py`, for the
-  dump of 2026-09-26: 4,461,976 articles, 3,972,553 inproceedings, 157,236
+  year that is not an integer. The counts are compared with the inventory
+  of the reference dump (`EXPECTED_COUNTS` in `dblp_to_jsonl.py`, the dump
+  of 2026-09-26: 4,461,976 articles, 3,972,553 inproceedings, 157,236
   phdthesis, 71,215 incollection, 65,566 proceedings, 27,382 data, 21,645
-  books, 27 mastersthesis, **8,777,600 publications**). A new dump means a
-  new inventory.
+  books, 27 mastersthesis, **8,777,600 publications**): another dump is
+  reported (`count_check` in the manifest), a type of at least 10,000
+  records that lost more than a tenth of them stops the conversion.
 
 The conversion streams the XML (`lxml.etree.iterparse`, each record cleared
 once written): memory stays constant, about 40 MB. It passes

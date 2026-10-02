@@ -4,6 +4,8 @@
 
 By default, reads $DBLP_DIR/dblp.xml (with the dblp.dtd next to it) and
 writes $DBLP_DIR/dblp.jsonl and its manifest $DBLP_DIR/dblp.manifest.json.
+The counts are compared with those of the reference dump (2026-09-26):
+another dump is reported in the manifest, a truncated one is refused.
 With --limit N, only the first N publications are converted, into
 dblp-sample-N.jsonl, and the counts are not checked.
 
@@ -52,8 +54,13 @@ STRING_FIELDS = frozenset({"title", "booktitle", "journal", "volume", "number", 
                            "series", "stream", "rel", "address", "publnr", "chapter"})
 RECORD_ATTRIBUTES = frozenset({"key", "mdate", "cdate", "publtype"})
 
-# Inventory of the dump (dblp.xml of 2026-09-26). A complete conversion must
-# produce exactly these counts.
+# Inventory of the reference dump (dblp.xml of 2026-09-26), on which the
+# benchmark was developed. dblp.org publishes a new dump every day, with a few
+# more publications: its differences are reported, not refused. A type that
+# has lost more than a tenth of its records means a truncated file or a broken
+# conversion, and stops it.
+REFERENCE_DUMP = "2026-09-26"
+MIN_SHARE, MIN_RECORDS = 0.9, 10_000   # checked for the types with >= MIN_RECORDS
 EXPECTED_COUNTS = {
     "article": 4461976, "inproceedings": 3972553, "phdthesis": 157236,
     "incollection": 71215, "proceedings": 65566, "data": 27382, "book": 21645,
@@ -170,11 +177,19 @@ def convert(xml_path, output, limit=None):
 
 
 def check_counts(counts, expected=None):
-    """Returns the differences with the expected inventory ([] if none)."""
+    """Returns the differences with the reference inventory ([] if none)."""
     expected = EXPECTED_COUNTS if expected is None else expected
-    return [f"{t}: expected {expected.get(t, 0):,}, got {counts.get(t, 0):,}"
+    return [f"{t}: {expected.get(t, 0):,} in the reference, {counts.get(t, 0):,} here"
             for t in sorted(set(expected) | set(counts))
             if counts.get(t, 0) != expected.get(t, 0)]
+
+
+def missing_records(counts, expected=None):
+    """The types with far fewer records than in the reference ([] if none)."""
+    expected = EXPECTED_COUNTS if expected is None else expected
+    return [f"{t}: {counts.get(t, 0):,} instead of about {n:,}"
+            for t, n in sorted(expected.items())
+            if n >= MIN_RECORDS and counts.get(t, 0) < MIN_SHARE * n]
 
 
 class HashingWriter:
@@ -257,11 +272,18 @@ def main(argv=None):
     peak_rss_mb = peak_rss()
 
     if args.limit is None:
+        missing = missing_records(result["counts"])
+        if missing:
+            partial.unlink()
+            common.die(f"far fewer publications than in the dump of {REFERENCE_DUMP} (a truncated "
+                       "file?):\n  " + "\n  ".join(missing))
         differences = check_counts(result["counts"])
         if differences:
-            partial.unlink()
-            common.die("the counts do not match the inventory:\n  " + "\n  ".join(differences))
-        count_check = "passed"
+            count_check = f"another dump than the reference of {REFERENCE_DUMP}: " + "; ".join(differences)
+            common.log(f"Not the reference dump of {REFERENCE_DUMP} (normal for a newer download):\n  "
+                       + "\n  ".join(differences))
+        else:
+            count_check = "passed"
     else:
         count_check = f"skipped (--limit {args.limit})"
 

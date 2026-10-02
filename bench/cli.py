@@ -2,7 +2,7 @@
 
     uv run bench setup                 check Docker, create docker/.env, build the client
                                        image and YCSB, start the databases
-    uv run bench data                  dblp.xml -> dblp.jsonl (in DBLP_DIR, once)
+    uv run bench data                  dblp.xml.gz -> dblp.xml -> dblp.jsonl (in DBLP_DIR, once)
     uv run bench load [--sample [N]]   DBLP data into both databases if missing, verified
     uv run bench run test              every step on reduced data (~15 min): does it work?
     uv run bench run normal            the complete benchmark (~10 h)
@@ -24,8 +24,10 @@ measurements run in Linux containers.
 
 import argparse
 import datetime
+import gzip
 import json
 import re
+import shutil
 import subprocess
 import sys
 
@@ -104,15 +106,42 @@ def cmd_setup(args):
 # -- data and load ---------------------------------------------------------------
 
 
+DBLP_DOWNLOADS = "https://dblp.org/xml/dblp.xml.gz and https://dblp.org/xml/dblp.dtd"
+
+
+def uncompress(archive, target):
+    """archive (gzip) -> target, through target.part; the archive is kept."""
+    with open(archive, "rb") as f:
+        if f.read(2) != b"\x1f\x8b":
+            common.die(f"{archive} is not a gzip archive ({archive.stat().st_size:,} bytes): "
+                       "probably the page dblp.org shows to check that the visitor is not a robot. "
+                       "Download https://dblp.org/xml/dblp.xml.gz again with a web browser")
+    common.log(f"Uncompressing {archive.name} into {target.name} (5.3 GB, a minute or two)...")
+    part = target.with_name(target.name + ".part")
+    try:
+        with gzip.open(archive, "rb") as source, open(part, "wb") as output:
+            shutil.copyfileobj(source, output, 1 << 20)
+    except (EOFError, OSError) as e:
+        part.unlink(missing_ok=True)
+        common.die(f"{archive} is damaged or incomplete ({e}): download it again")
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    part.replace(target)
+
+
 def cmd_data(args):
     directory = common.dblp_dir()
     if (directory / common.JSONL_NAME).exists() and not args.force:
         common.log(f"{directory / common.JSONL_NAME} exists (--force converts again)")
         return
-    for name in ("dblp.xml", "dblp.dtd"):
-        if not (directory / name).exists():
-            common.die(f"{directory / name} is missing: download dblp.xml.gz and dblp.dtd from "
-                       "https://dblp.org/xml/, uncompress them there (or set DBLP_DIR)")
+    xml, archive = directory / "dblp.xml", directory / "dblp.xml.gz"
+    if not xml.exists() and archive.exists():
+        uncompress(archive, xml)
+    missing = [name for name in ("dblp.xml", "dblp.dtd") if not (directory / name).exists()]
+    if missing:
+        common.die(f"{' and '.join(missing)} missing in {directory}: download {DBLP_DOWNLOADS} "
+                   "there (README, Getting the DBLP data), or set DBLP_DIR")
     preflight(image=True)
     stream(docker.compose("run", "--rm", "client", "python", "dblp/dblp_to_jsonl.py",
                           *(["--force"] if args.force else [])))
@@ -276,7 +305,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup", help="check Docker, docker/.env, client image, YCSB, databases")
-    data = commands.add_parser("data", help="dblp.xml -> dblp.jsonl")
+    data = commands.add_parser("data", help="dblp.xml.gz -> dblp.xml -> dblp.jsonl")
     data.add_argument("--force", action="store_true", help="convert again")
     load = commands.add_parser("load", help="DBLP data into both databases, if missing")
     load.add_argument("--sample", type=int, nargs="?", const=100_000, metavar="N",

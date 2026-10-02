@@ -1,7 +1,9 @@
 """Tests of the modes, the plan, the progress and the host helpers."""
 
+import gzip
 import json
 import platform
+import random
 
 import pytest
 
@@ -182,3 +184,30 @@ def test_host_info_without_affinity(monkeypatch):
     monkeypatch.delattr("os.sched_getaffinity", raising=False)
     info = common.host_info()
     assert info["cpus_available"] == info["cpu_count"]
+
+
+# -- DBLP data --------------------------------------------------------------------
+
+
+def test_uncompress_the_dump(tmp_path):
+    from bench import cli
+    archive = tmp_path / "dblp.xml.gz"
+    with gzip.open(archive, "wb") as f:
+        f.write(b"<dblp></dblp>")
+    cli.uncompress(archive, tmp_path / "dblp.xml")
+    assert (tmp_path / "dblp.xml").read_bytes() == b"<dblp></dblp>" and archive.exists()
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_uncompress_refuses_a_web_page_and_a_truncated_archive(tmp_path):
+    from bench import cli
+    page = tmp_path / "page.gz"
+    page.write_text("<!doctype html><title>Making sure you're not a bot!</title>")
+    with pytest.raises(SystemExit):
+        cli.uncompress(page, tmp_path / "dblp.xml")
+    truncated = tmp_path / "truncated.gz"
+    complete = gzip.compress(random.randbytes(100_000))
+    truncated.write_bytes(complete[:len(complete) // 2])  # an interrupted download
+    with pytest.raises(SystemExit):
+        cli.uncompress(truncated, tmp_path / "dblp.xml")
+    assert not (tmp_path / "dblp.xml").exists() and not list(tmp_path.glob("*.part"))

@@ -1,27 +1,19 @@
-"""Statistics and charts of benchmark runs.
+"""Statistics, tables and charts of the runs (used by bench/analyze.py,
+`uv run bench analyze`, which assembles them into the report of a run).
 
-    python -m bench.report RUN_DIR [RUN_DIR...] [--output DIR]
-
-For each run directory (results/<date>_<part>/), writes into <run>/report/:
-
-  summary.csv  for every (database, workload, variant, phase, operation,
-               cache, metric): n, median, p95, min, max, mean, sd of its values
-               (YCSB: over the repetitions; DBLP queries: over every execution,
-               all parameters and repetitions)
-  report.md    the tables of the run, as Markdown, with its conditions
-  *.png        charts (MongoDB blue, CouchDB orange in all of them)
-
-`python3 -m bench.run report` runs it on the latest YCSB and DBLP runs.
+  summarize   for every (database, workload, variant, phase, operation,
+              cache, metric): n, median, p95, min, max, mean, sd of its values
+              (YCSB: over the repetitions; DBLP queries: over every execution,
+              all parameters and repetitions)
+  *_tables    the tables of each part, as text ready to show
+  charts      the charts of each part (MongoDB blue, CouchDB orange in all)
 """
 
-import argparse
-import csv
 import math
 import statistics
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
-
-from bench.output import RESULTS_NAME, read_results
 
 KEYS = ("database", "workload", "variant", "phase", "operation", "cache", "metric", "unit")
 STATS = ("n", "median", "p95", "min", "max", "mean", "sd")
@@ -34,6 +26,45 @@ VARIANTS = ("primary", "noindex", "index", "mango", "view")
 # Validated categorical pair (dataviz reference palette, slots 1-2; CVD ΔE 24.7).
 COLORS = {"mongodb": "#2a78d6", "couchdb": "#eb6834"}
 SURFACE, INK, INK_2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
+
+WORKLOADS = {
+    "workloada": "50% reads, 50% updates",
+    "workloadb": "95% reads, 5% updates",
+    "workloadc": "100% reads",
+    "workloadd": "95% reads of the latest records, 5% inserts",
+    "workloade": "95% short scans, 5% inserts",
+    "workloadf": "50% reads, 50% read-modify-writes",
+}
+QUERY_LABELS = {
+    "point_read": "the document with a given key",
+    "author_search": "the publications of an author",
+    "year_type_filter": "the publications of a type between two years",
+    "per_year": "number of publications per year",
+    "top_venues": "the 20 venues with most publications",
+    "top_authors": "the 20 authors with most publications",
+    "coauthors": "the co-authors of an author",
+}
+VARIANT_LABELS = {
+    "primary": "by the primary key (_id), both databases",
+    "noindex": "no secondary index: every document is read",
+    "index": "MongoDB, with its secondary indexes (B-trees)",
+    "mango": "CouchDB, Mango query with a JSON index",
+    "view": "CouchDB, MapReduce view",
+}
+
+
+@dataclass
+class Table:
+    """A table of a report, its cells as text ready to show."""
+    title: str
+    header: list
+    rows: list
+    note: str = ""
+
+
+def workload_label(workload):
+    """workloada -> Workload A."""
+    return f"Workload {workload.removeprefix('workload').upper()}"
 
 
 # ---------------------------------------------------------------------------
@@ -73,18 +104,15 @@ def summarize(rows):
     return {key: describe(values) for key, values in sorted(groups.items())}
 
 
-def write_summary(path, summary):
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(KEYS + STATS)
-        for key, stats in summary.items():
-            writer.writerow(list(key) + [stats[s] for s in STATS])
-
-
 def lookup(summary, **wanted):
     """Stats of the groups matching the given key values."""
     return {key: stats for key, stats in summary.items()
             if all(key[KEYS.index(k)] == v for k, v in wanted.items())}
+
+
+def stat(summary, **wanted):
+    """Stats of the single group matching the key values, or None."""
+    return next(iter(lookup(summary, **wanted).values()), None)
 
 
 def read_meta(run_dir):
@@ -212,49 +240,71 @@ def save(fig, path):
 # Part A (YCSB)
 
 
-def ycsb_report(run_dir, out, summary, charts=True):
-    caches = sorted({k[KEYS.index("cache")] for k in summary}, key=lambda c: (c != "warm", c))
+def caches_of(summary):
+    return sorted({k[KEYS.index("cache")] for k in summary if k[KEYS.index("cache")]},
+                  key=lambda c: (c != "warm", c))
+
+
+def databases_of(summary):
+    return [db for db in DATABASES if any(k[0] == db for k in summary)]
+
+
+def ycsb_tables(summary):
+    caches = caches_of(summary)
     workloads = sorted({k[KEYS.index("workload")] for k in summary})
-    databases = [db for db in DATABASES if any(k[0] == db for k in summary)]
-    lines = []
+    databases = databases_of(summary)
+    by_cache = len(caches) > 1
+    tables = []
     for phase in ("run", "load"):
-        lines.append(f"\n### Throughput, {phase} phase (operations/s, median of the "
-                     "repetitions [min – max])\n")
         rows = []
         for workload in workloads:
             for cache in caches:
-                row = [workload, cache]
+                row = [workload_label(workload)] + ([cache] if by_cache else [])
                 for db in databases:
-                    stats = lookup(summary, database=db, workload=workload, phase=phase,
-                                   operation="OVERALL", cache=cache, metric="throughput_ops_s")
-                    s = next(iter(stats.values()), None)
+                    s = stat(summary, database=db, workload=workload, phase=phase,
+                             operation="OVERALL", cache=cache, metric="throughput_ops_s")
                     row.append(f"{s['median']:,.0f} [{s['min']:,.0f} – {s['max']:,.0f}]" if s else "–")
                 rows.append(row)
-        lines.append(table(["Workload", "Cache"] + [LABELS[db] for db in databases], rows))
+        tables.append(Table(
+            f"Throughput, {phase} phase", ["Workload"] + (["Cache"] if by_cache else [])
+            + [LABELS[db] for db in databases], rows,
+            "Operations per second, higher is better: median of the repetitions [min – max]."
+            + ("" if by_cache else f" {caches[0].capitalize()} cache." if caches else "")))
 
-    lines.append("\n### Latency per operation, run phase (µs, median of the repetitions)\n")
     rows = []
     for workload in workloads:
-        operations = sorted({k[KEYS.index("operation")] for k in lookup(summary, workload=workload, phase="run")}
-                            - {"OVERALL"})
+        operations = sorted({k[KEYS.index("operation")] for k in
+                             lookup(summary, workload=workload, phase="run")} - {"OVERALL"})
         for operation in operations:
             for cache in caches:
-                row = [workload, operation, cache]
+                row = [workload_label(workload), operation] + ([cache] if by_cache else [])
                 for db in databases:
                     for metric in ("latency_avg_us", "latency_p95_us", "latency_p99_us"):
-                        s = next(iter(lookup(summary, database=db, workload=workload, phase="run",
-                                             operation=operation, cache=cache, metric=metric).values()), None)
+                        s = stat(summary, database=db, workload=workload, phase="run",
+                                 operation=operation, cache=cache, metric=metric)
                         row.append(f"{s['median']:,.0f}" if s else "–")
                 rows.append(row)
-    header = ["Workload", "Operation", "Cache"] + [f"{LABELS[db]} {m}" for db in databases
-                                                     for m in ("avg", "p95", "p99")]
-    lines.append(table(header, rows))
+    tables.append(Table(
+        "Latency per operation, run phase",
+        ["Workload", "Operation"] + (["Cache"] if by_cache else [])
+        + [f"{LABELS[db]} {m}" for db in databases for m in ("avg", "p95", "p99")], rows,
+        "Microseconds per operation, lower is better: average, 95th and 99th percentiles "
+        "of each repetition, median of the repetitions."))
 
-    images = []
-    if charts:
-        images += ycsb_throughput_chart(out, summary, workloads, databases, caches)
-        images += ycsb_latency_chart(out, summary, workloads, databases)
-    return "\n".join(lines), images
+    rows = []
+    for key, s in lookup(summary, metric="failed").items():
+        failed = s["mean"] * s["n"]
+        if failed:
+            done = stat(summary, database=key[0], workload=key[1], phase=key[3],
+                        operation=key[4], cache=key[5], metric="operations")
+            rows.append([workload_label(key[1]), key[3], key[4], LABELS[key[0]], f"{failed:,.0f}",
+                         f"{done['mean'] * done['n']:,.0f}" if done else "–"])
+    if rows:
+        tables.append(Table("Failed operations", ["Workload", "Phase", "Operation", "Database",
+                                                  "Failed", "Of"], rows,
+                            "Summed over the repetitions. They must be mentioned in the report "
+                            "(run.log has their return codes, CONFLICT for instance)."))
+    return tables
 
 
 def ycsb_throughput_chart(out, summary, workloads, databases, caches):
@@ -342,38 +392,47 @@ def query_groups(summary, cache):
     return found
 
 
-def dblp_report(run_dir, out, summary, charts=True):
-    lines = []
-    databases = [db for db in DATABASES if any(k[0] == db for k in summary)]
+def dblp_tables(summary):
+    tables = []
+    databases = databases_of(summary)
+    warm = {(q, db, v): s for q, db, v, s in query_groups(summary, "warm")}
     for cache in ("warm", "cold"):
         groups = query_groups(summary, cache)
         if not groups:
             continue
-        lines.append(f"\n### Query latency, {cache} cache (per execution)\n")
-        rows = [[q, LABELS[db], v, s["n"], duration(s["median"]), duration(s["p95"]),
-                 duration(s["min"]), duration(s["max"])] for q, db, v, s in groups]
-        lines.append(table(["Query", "Database", "Variant", "n", "Median", "p95", "Min", "Max"], rows))
+        rows = []
+        for q, db, v, s in groups:
+            row = [q, LABELS[db], v, s["n"], duration(s["median"]), duration(s["p95"]),
+                   duration(s["min"]), duration(s["max"])]
+            if cache == "cold":
+                w = warm.get((q, db, v))
+                row.append(f"×{s['median'] / w['median']:,.1f}" if w else "–")
+            rows.append(row)
+        tables.append(Table(
+            f"Query latency, {cache} cache",
+            ["Query", "Database", "Variant", "n", "Median", "p95", "Min", "Max"]
+            + (["Median cold / warm"] if cache == "cold" else []), rows,
+            "Time of one execution, lower is better. n: executions (parameters × repetitions)."
+            + (" Right after a restart of the database." if cache == "cold" else "")))
 
     builds = lookup(summary, phase="index_build", metric="duration_s")
     if builds:
-        lines.append("\n### Index builds\n")
         rows = []
         for key, s in builds.items():
             db, name, variant, operation = key[0], key[1], key[2], key[4]
-            size_stats = next(iter(lookup(summary, database=db, workload=name, variant=variant,
-                                          phase="index_build", metric="size_bytes").values()), None)
-            disk = next(iter(lookup(summary, database=db, workload=name, phase="disk",
-                                    variant="index", operation=operation,
-                                    metric="file_bytes").values()), None)
+            size_stats = stat(summary, database=db, workload=name, variant=variant,
+                              phase="index_build", metric="size_bytes")
+            disk = stat(summary, database=db, workload=name, phase="disk", variant="index",
+                        operation=operation, metric="file_bytes")
             rows.append([name, LABELS[db], operation, f"{s['median']:,.1f} s",
                          size(size_stats["median"]) if size_stats else "–",
                          size(disk["median"]) if disk else "–"])
-        lines.append(table(["Index", "Database", "Implementation", "Build time",
-                            "Size after build", "Size after compaction"], rows))
+        tables.append(Table("Index builds", ["Index", "Database", "Implementation", "Build time",
+                                             "Size after build", "Size after compaction"], rows,
+                            "Each index built alone, on the loaded data."))
 
     disk = lookup(summary, phase="disk", metric="file_bytes")
     if disk:
-        lines.append("\n### Disk usage after compaction (file sizes)\n")
         rows = []
         for db in databases:
             for state in ("noindex", "index"):
@@ -382,43 +441,35 @@ def dblp_report(run_dir, out, summary, charts=True):
                                             metric="file_bytes").items()}
                 if parts:
                     detail = ", ".join(f"{name} {size(v)}" for name, v in parts.items())
-                    rows.append([LABELS[db], state, size(sum(parts.values())), detail])
-        lines.append(table(["Database", "State", "Total", "Detail"], rows))
+                    rows.append([LABELS[db], "data only" if state == "noindex" else "data + indexes",
+                                 size(sum(parts.values())), detail])
+        tables.append(Table("Disk usage after compaction", ["Database", "Content", "Total", "Detail"],
+                            rows, "Sizes of the files on disk."))
 
     writes = lookup(summary, workload="writes", metric="latency_ms")
     if writes:
-        lines.append("\n### Writes, batches of documents (median per batch)\n")
         rows = []
         for db in databases:
             for state in ("noindex", "index"):
-                row = [LABELS[db], state]
+                row = [LABELS[db], "without" if state == "noindex" else "with"]
                 for operation in ("insert", "update", "delete"):
-                    w = next(iter(lookup(summary, database=db, variant=state, phase="write",
-                                         operation=operation, metric="latency_ms").values()), None)
-                    r = next(iter(lookup(summary, database=db, variant=state, phase="index_refresh",
-                                         operation=operation, metric="latency_ms").values()), None)
+                    w = stat(summary, database=db, variant=state, phase="write",
+                             operation=operation, metric="latency_ms")
+                    r = stat(summary, database=db, variant=state, phase="index_refresh",
+                             operation=operation, metric="latency_ms")
                     row.append((duration(w["median"]) if w else "–")
                                + (f" + {duration(r['median'])} refresh" if r else ""))
                 rows.append(row)
-        lines.append(table(["Database", "Indexes", "Insert", "Update", "Delete"], rows))
+        tables.append(Table("Writes", ["Database", "Secondary indexes", "Insert", "Update", "Delete"],
+                            rows, "Time of one batch of documents, median of the repetitions. "
+                                  "CouchDB brings its views up to date when they are read: "
+                                  "\"+ … refresh\" is that time, to add to its write time."))
 
     ingest = lookup(summary, workload="ingest", metric="duration_s")
     if ingest:
-        lines.append("\n### Ingestion of the whole file\n")
-        lines.append(table(["Database", "Duration"],
-                           [[LABELS[k[0]], f"{s['median']:,.0f} s"] for k, s in ingest.items()]))
-
-    images = []
-    if charts:
-        if query_groups(summary, "warm"):
-            images.append(dblp_query_chart(out, summary, databases))
-        if query_groups(summary, "cold"):
-            images.append(dblp_cold_chart(out, summary, databases))
-        if builds:
-            images.append(dblp_index_chart(out, summary, databases))
-        if writes:
-            images.append(dblp_writes_chart(out, summary, databases))
-    return "\n".join(lines), images
+        tables.append(Table("Ingestion of the whole file", ["Database", "Duration"],
+                            [[LABELS[k[0]], f"{s['median']:,.0f} s"] for k, s in ingest.items()]))
+    return tables
 
 
 def dblp_query_chart(out, summary, databases):
@@ -550,37 +601,22 @@ def dblp_writes_chart(out, summary, databases):
 # ---------------------------------------------------------------------------
 
 
-def report(run_dir, output=None, charts=True):
-    run_dir = Path(run_dir)
-    out = Path(output) if output else run_dir / "report"
+def charts(part, out, summary):
+    """Draws the charts of a part into out; their paths."""
     out.mkdir(parents=True, exist_ok=True)
-    rows = read_results(run_dir / RESULTS_NAME)
-    summary = summarize(rows)
-    write_summary(out / "summary.csv", summary)
-    meta = read_meta(run_dir)
-    part = meta.get("part") or (rows[0]["part"] if rows else "")
-
-    conditions = ", ".join(f"{k}: {meta[k]}" for k in
-                           ("date", "git_commit", "git_dirty", "measurement_conditions",
-                            "power_profile", "documents", "records", "operations", "repetitions",
-                            "cache", "drop_caches", "sample") if k in meta)
-    body, images = (ycsb_report if part == "ycsb" else dblp_report)(run_dir, out, summary, charts)
-    text = [f"# Report of {run_dir.name} ({part})", "", conditions, body, ""]
-    text += [f"![{image.stem}]({image.name})" for image in images]
-    (out / "report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
-    return out
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("runs", nargs="+", help="run directories")
-    parser.add_argument("--no-charts", action="store_true")
-    args = parser.parse_args(argv)
-    for run in args.runs:
-        out = report(run, charts=not args.no_charts)
-        print(f"{run}: {out / 'report.md'}")
-
-
-if __name__ == "__main__":
-    main()
+    databases = databases_of(summary)
+    if part == "ycsb":
+        caches = caches_of(summary)
+        workloads = sorted({k[KEYS.index("workload")] for k in summary})
+        return (ycsb_throughput_chart(out, summary, workloads, databases, caches)
+                + ycsb_latency_chart(out, summary, workloads, databases))
+    images = []
+    if query_groups(summary, "warm"):
+        images.append(dblp_query_chart(out, summary, databases))
+    if query_groups(summary, "cold"):
+        images.append(dblp_cold_chart(out, summary, databases))
+    if lookup(summary, phase="index_build", metric="duration_s"):
+        images.append(dblp_index_chart(out, summary, databases))
+    if lookup(summary, workload="writes", metric="latency_ms"):
+        images.append(dblp_writes_chart(out, summary, databases))
+    return images

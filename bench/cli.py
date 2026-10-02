@@ -9,7 +9,10 @@
     uv run bench run custom [--config FILE]
                                        your settings (custom.toml, see custom.example.toml)
     uv run bench status                progress of the run in progress (another terminal)
-    uv run bench report [RUN...]       statistics and charts (latest runs by default)
+    uv run bench analyze [RUN] [--open]
+                                       the report of a run: can it be used, MongoDB vs
+                                       CouchDB at a glance, findings, tables, charts,
+                                       Excel and CSV export (asks which run if omitted)
     uv run bench test                  unit tests of the code (no database, < 1 s);
                                        not the test mode of the benchmark (`run test`)
 
@@ -209,8 +212,10 @@ def execute(config, tasks, name=None):
         raise
     tracker.close("finished")
     for runner in session.runners.values():
-        console.print(f"Results: {runner.dir}" + (f"  (report: {runner.dir / 'report' / 'report.md'})"
-                                                   if (runner.dir / "report").exists() else ""))
+        console.print(f"Results: {runner.dir}")
+    if session.analysis:
+        from bench import analyze
+        analyze.show(session.analysis, console)
 
 
 def cmd_run(args):
@@ -235,23 +240,26 @@ def cmd_run(args):
 # -- the rest ----------------------------------------------------------------------
 
 
-def latest_runs():
-    """The latest run of each part in results/ (development runs excluded)."""
-    runs = []
-    for part in ("ycsb", "dblp"):
-        found = sorted(p for p in (common.ROOT_DIR / "results").glob(f"*_{part}")
-                       if (p / "results.csv").exists() and not p.name.startswith("dev-"))
-        if found:
-            runs.append(found[-1])
-    return runs
-
-
-def cmd_report(args):
-    from bench import report
-    runs = args.runs or [str(r) for r in latest_runs()]
+def cmd_analyze(args):
+    import webbrowser
+    from bench import analyze
+    runs = analyze.find_runs()
     if not runs:
-        common.die("no run found in results/")
-    report.main(runs)
+        common.die("no run in results/: start one with `uv run bench run test`")
+    if args.run:
+        try:
+            run = analyze.select(runs, args.run)
+        except analyze.NotFound as e:
+            common.die(f"{e} (`uv run bench analyze` lists them)")
+    elif sys.stdin.isatty() and len(runs) > 1:
+        run = analyze.choose(runs, console)
+    else:
+        run = runs[0]
+    console.print(f"Analysing {run.name}...", style="dim")
+    analysis = analyze.write(run)
+    analyze.show(analysis, console)
+    if args.open:
+        webbrowser.open(analysis.html.resolve().as_uri())
 
 
 def cmd_status(args):
@@ -280,14 +288,18 @@ def main(argv=None):
     run.add_argument("--yes", action="store_true", help="start without confirmation")
     run.add_argument("--plan", action="store_true", help="show the plan and its duration only")
     commands.add_parser("status", help="progress of the run in progress")
-    report = commands.add_parser("report", help="statistics and charts of runs")
-    report.add_argument("runs", nargs="*", help="run directories (default: the latest ones)")
+    analyze = commands.add_parser("analyze", aliases=["report"],
+                                  help="the report of a run, with Excel and CSV export")
+    analyze.add_argument("run", nargs="?", help="number in the list (1: the latest), name or "
+                                                "directory of the run; asked when omitted")
+    analyze.add_argument("--open", action="store_true", help="open the report in the browser")
     test = commands.add_parser("test", help="unit tests of the code (no database); "
                                             "the benchmark's test mode is `run test`")
     test.add_argument("pytest", nargs="*", help="pytest options")
     args = parser.parse_args(argv)
     {"setup": cmd_setup, "data": cmd_data, "load": cmd_load, "run": cmd_run,
-     "status": cmd_status, "report": cmd_report, "test": cmd_test}[args.command](args)
+     "status": cmd_status, "analyze": cmd_analyze, "report": cmd_analyze,
+     "test": cmd_test}[args.command](args)
 
 
 if __name__ == "__main__":

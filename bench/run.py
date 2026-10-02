@@ -9,7 +9,8 @@ containers in meta.txt and shows the progress of the run (bench/progress.py).
 
 Results go to results/<date>_<part>/ (test mode: results/dev-<date>_<part>/,
 ignored by git): meta.txt, results.csv (format in bench/output.py), run.log,
-and the raw files of the part.
+and the raw files of the part. The report of the run (bench/analyze.py) goes
+to results/<date>_report/.
 """
 
 import datetime
@@ -152,6 +153,7 @@ class Session:
         self.stamp = f"{prefix}{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}"
         self.name = name
         self.runners = {}
+        self.analysis = None  # bench.analyze.Analysis, once a report is written
 
     def runner(self, part):
         if part not in self.runners:
@@ -256,9 +258,11 @@ class Session:
                           repetition=1, metric=metric, value=value, unit=unit)
 
     def report(self, runner, task):
-        from bench import report
-        out = report.report(runner.dir)
-        runner.log(f"Report: {out / 'report.md'}")
+        """The report of the run so far (written again after each part)."""
+        from bench import analyze
+        run = analyze.run_of(self.stamp, [r.dir for r in self.runners.values()])
+        self.analysis = analyze.write(run)
+        runner.log(f"Report: {self.analysis.html}")
 
 
 ACTIONS = {name: getattr(Session, name) for name in

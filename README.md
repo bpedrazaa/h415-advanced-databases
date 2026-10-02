@@ -33,13 +33,14 @@ advanced-databases/
 │   └── dblp/                   # one directory per DBLP pipeline step (load, verify)
 ├── pyproject.toml, uv.lock     # Python project (uv): dependencies pinned, the command `bench`
 ├── bench/                      # the command and the runner, for both parts
-│   ├── cli.py                  # uv run bench setup|data|load|run|status|report|test
+│   ├── cli.py                  # uv run bench setup|data|load|run|status|analyze|test
 │   ├── presets/                # the test and normal modes (TOML)
 │   ├── config.py, plan.py      # settings of a run, its steps and their estimated duration
 │   ├── progress.py, run.py     # live progress; execution (one database at a time)
 │   ├── docker.py               # docker compose, resources computed from what Docker sees
 │   ├── ycsb.py, dblp_*.py      # the measurements (run in the client container)
-│   ├── report.py               # statistics and charts
+│   ├── report.py               # statistics, tables and charts
+│   ├── analyze.py              # the report of a run, Excel and CSV export
 │   └── tests/
 ├── custom.example.toml         # template of the custom mode (copy to custom.toml)
 ├── Makefile                    # optional shortcuts for `uv run bench ...`
@@ -84,7 +85,7 @@ uv run bench data         # DBLP: dblp.xml -> dblp.jsonl (once, ~8 min)
 uv run bench load         # DBLP data into both databases if missing, verified (~40 min once)
 uv run bench run test     # the benchmark on reduced data (~10 min): does everything work?
 uv run bench run normal   # the complete benchmark (~9-10 h, see Modes)
-uv run bench report       # tables and charts of the latest runs
+uv run bench analyze      # the report of a run: verdict, MongoDB vs CouchDB, Excel/CSV
 ```
 
 `uv run bench run` shows the plan and its estimated duration before it
@@ -193,129 +194,185 @@ on Windows, run them in PowerShell or Windows Terminal):
    ```bash
    uv run bench run normal     # ~9-10 h: YCSB ~3 h, DBLP ~6-7 h
    uv run bench run custom     # or your own settings (custom.toml)
-   uv run bench report         # report/ of the latest runs (also written at the end of a run)
+   uv run bench analyze        # the report of a run (also written at the end of a run)
    ```
 
    With the normal settings, part B spends most of its time in CouchDB:
    scans without index (~4.5 min each) and view builds (~1.5 h).
-6. **Results**: commit `results/<date>_ycsb/` and `results/<date>_dblp/`
-   (their `report/` included), then analyse them: see
+6. **Results**: commit `results/<date>_ycsb/`, `results/<date>_dblp/` and
+   `results/<date>_report/`, then analyse them: see
    [Analysing the results](#analysing-the-results).
 
 ---
 
 # Analysing the results
 
-A run writes one directory per part: `results/<date>_ycsb/` and
-`results/<date>_dblp/` (`results/dev-<date>_...` for the test mode, ignored
-by git). Analyse it in four steps.
+One command, after a run:
 
-## 1. Find the files
+```bash
+uv run bench analyze          # lists the runs and asks which one (Enter: the latest)
+uv run bench analyze 1        # the latest run directly (2: the one before, or its name)
+uv run bench analyze --open   # the same, and opens the report in the browser
+```
 
-| File | What it holds | Use it to |
+It prints the essentials in the terminal and writes the report of the run
+into **`results/<date>_report/`** (`results/dev-<date>_report/` for the
+test mode). `uv run bench run` already writes it at the end of each part
+and prints the same summary; `analyze` writes it again (`report` is another
+name for it).
+
+| File | Open it with | For |
 |---|---|---|
-| `meta.txt` | conditions of the run: date, commit, mode, machine, power state, resources, versions | check that the run can be used (step 2) |
-| `report/report.md` | every table of the run | **read the results** (step 3) |
-| `report/*.png` | the charts, MongoDB in blue, CouchDB in orange | put them in the report |
-| `report/summary.csv` | for every group of measures: n, median, p95, min, max, mean, standard deviation | build tables in a spreadsheet |
-| `results.csv` | **every raw measure**, one row per value ([format](#runner)) | your own analyses (step 4) |
-| `run.log` | the whole output of the run | understand a problem |
-| `plans-mongodb.json`, `plans-couchdb.json` | the index each DBLP query actually used | explain a result |
-| `ycsb/` | the raw YCSB exports | details per operation |
+| **`report.html`** | any browser (one file, charts included) | **reading the results**: everything below |
+| `report.md` | a Markdown viewer, GitHub | the same, to copy into the written report |
+| `charts/*.png` | — | the charts, MongoDB in blue, CouchDB in orange |
+| `<date>.xlsx` | Excel, LibreOffice, Google Sheets | your own tables and charts ([below](#deeper-analyses)) |
+| `data/*.csv` | pandas, R | your own analyses ([below](#deeper-analyses)) |
 
-`report/` is written at the end of each part; `uv run bench report [RUN...]`
-writes it again (by default for the latest YCSB and DBLP runs).
+## What the report says
 
-## 2. Check that the run can be used
+In this order:
 
-In `meta.txt`:
+1. **Usable for the report: yes / yes, with reservations / no**, and why.
+   *No*: test mode (its numbers mean nothing), the machine was not in
+   measurement conditions (battery, power profile other than performance),
+   the run is incomplete. *Reservations*: uncommitted code (the code
+   measured cannot be found again), fewer than 3 repetitions, DBLP on a
+   sample, failed YCSB operations (to mention).
+2. **At a glance**: MongoDB against CouchDB, one row per comparison: the
+   median of each, which one is better and by how much, and whether that
+   difference is **consistent**.
+3. **Findings**: the same in sentences, ready to reuse.
+4. Every table and chart in detail, the conditions of the run (its
+   `meta.txt`), how to read the report, and the files.
 
-* **`measurement_conditions=ok`**: AC power and the performance profile.
-  Anything else (`not on AC power`, `power profile low-power`...) means the
-  numbers cannot go in the report.
-* **`git_dirty=no`**: the code measured is exactly the commit `git_commit`.
-* **`mode`, `documents`, `repetitions`, `records`...**: what was measured.
-  The test mode (1,000 YCSB records, 100,000 DBLP documents, 1 repetition)
-  only checks that everything works: its numbers mean nothing.
+For instance, in the terminal (a test run: the numbers mean nothing):
 
-In `run.log`, look for `WARNING` lines: failed YCSB operations
-(`CONFLICT`) must be mentioned in the report. A DBLP run cannot hold wrong
-query results: it stops at the first difference with the expected ones.
+```text
+✗ Usable for the report: no
+  - test mode: reduced data and a single repetition. It only checks that everything works; its numbers mean nothing
+  - the machine was not in measurement conditions (power profile low-power): plug it in and choose the performance profile
 
-## 3. Read the tables
+At a glance (medians)
+Compared            ┃           MongoDB ┃            CouchDB ┃ Better       ┃ Consistency
+━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━
+DBLP, indexes       │                   │                    │              │
+  point_read        │  304 µs (primary) │   1.7 ms (primary) │ MongoDB 5.5× │ clear (100/100)
+  year_type_filter  │    2.3 ms (index) │    32.9 ms (mango) │ MongoDB 14×  │ clear (20/20)
+  per_year          │   62.7 ms (index) │     15.3 ms (view) │ CouchDB 4.1× │ 1 measurement
+...
+Findings
+  - DBLP queries with indexes: MongoDB is faster on 6 of 7 queries (2.2× to 14×); CouchDB is faster on per_year (4.1×).
+  - Build every secondary index (one after the other): MongoDB 0.7 s, CouchDB 55.2 s (MongoDB, 75× faster).
+...
+Full report  results/dev-2026-10-02_13-37-47_report/report.html  (open it in a browser, or: uv run bench analyze --open)
+```
 
-`report/report.md`, part A (YCSB):
+## How the comparison is made
 
-| Table | How to read it |
-|---|---|
-| Throughput, run and load phases | operations/s, **higher is better**: the median of the repetitions `[min – max]`. When the ranges of both databases overlap, the difference is not significant |
-| Latency per operation | µs per operation (average, p95, p99), **lower is better**, median of the repetitions |
+These choices shape what the table at a glance says; they are in
+`bench/analyze.py`:
 
-Part B (DBLP):
+* **Each database at its best.** For a DBLP query, the fastest of the
+  variants it was measured with (shown in brackets): `index` (MongoDB
+  secondary indexes), `mango` (CouchDB Mango with a JSON index), `view`
+  (CouchDB MapReduce view), `primary` (the `_id` index). The variants
+  without secondary indexes (`noindex`, full scans) are compared in a group
+  of their own: they show what an index brings more than they compare the
+  databases. CouchDB cannot aggregate without a view: `per_year`,
+  `top_venues` and `top_authors` have no row there.
+* **Medians**, of every execution (DBLP: all parameters and repetitions;
+  YCSB: the repetitions). "Better": the larger median divided by the
+  smaller one; below 5% the two are *about equal*.
+* **Consistency**: is the better database better measurement by
+  measurement, not only on the median? A query run with many parameters
+  (100 keys, 20 authors...) is compared parameter by parameter, each by its
+  median over the repetitions: `20/20` means the same database won for
+  each. Otherwise (YCSB, aggregations, writes) the repetitions are compared:
+  *clear* when every measurement of one database beats every measurement of
+  the other (the ranges are apart). *mostly*: at least 80% of the
+  parameters; *uncertain*: less, or overlapping ranges: no conclusion;
+  *1 measurement*: nothing to compare.
+* **What the indexes cost** sits next to the queries: the time to build
+  them all (one after the other), the disk with and without them, and the
+  writes with them. For CouchDB a write includes the refresh of its views
+  (it updates them when they are next read, MongoDB its indexes during the
+  write).
+* YCSB loads: every load of the run counts (each workload starts from a
+  freshly loaded database; the loads are the same operation).
 
-| Table | How to read it |
-|---|---|
-| Query latency, warm and cold cache | time of one execution, **lower is better**. `n`: executions (parameters × repetitions); **median**: the typical time, the one to compare; **p95**: 95% of the executions are faster (stability); min and max. Variants: `noindex`, `index` (MongoDB), `mango`, `view` (CouchDB), `primary` (the `_id` index) |
-| Index builds | time to build each index alone, its size right after the build and after compaction |
-| Disk usage | size of the data, then of the data and the indexes, after compaction |
-| Writes | time of one batch of 1,000 documents. For CouchDB with indexes, `+ … refresh` is the time to bring its views up to date: **add both** to compare with MongoDB, which updates its indexes during the write |
+## Interpret
 
-The charts show the same numbers: `dblp_cold_warm.png` gives how many times
-slower each query is right after a restart of the database.
-
-## 4. Interpret
-
-1. **Compare like with like**: a query with an index on both sides (MongoDB
-   `index` against CouchDB `view` or `mango`). The `noindex` variants show
-   what an index brings, they are not a contest between the databases.
-2. **Put each query time next to the cost of its index**: CouchDB answers
+1. **Use only the runs whose verdict is not *no*,** and compare numbers of
+   the same run only (same machine, same settings).
+2. **Compare like with like**: a query with an index on both sides. The
+   `noindex` variants show what an index brings.
+3. **Put each query time next to the cost of its index**: CouchDB answers
    the aggregations from views it keeps up to date, which it paid for with
    long builds and disk space; MongoDB computes them at every query.
-3. **Use medians, not means**: one slow execution moves the mean.
-4. **A difference smaller than the spread between repetitions is not a
-   difference.**
+4. **A difference that is not consistent (*uncertain*) is not a
+   difference**: say so, or run more repetitions.
 5. **Say what was not measured**: one client thread, one machine, one node
    (see [Limitations](#limitations)).
 
-## 5. Your own analyses
+## Deeper analyses
 
-`report/summary.csv` opens in any spreadsheet. For the raw measures,
-`uv run --with pandas` adds pandas for one command, without changing the
-project. Two examples (replace the run directory):
+The exports hold every measured value, not only the tables of the report.
+
+**Excel, LibreOffice, Google Sheets**: `<date>.xlsx`, one sheet each:
+
+| Sheet | Content |
+|---|---|
+| Read me | the verdict, the findings, what each sheet holds |
+| At a glance | the comparisons, with numbers (medians, ratio, consistency) |
+| Statistics | every group of measurements: n, median, p95, min, max, mean, sd |
+| Measurements | every measured value, one per row |
+| Conditions | settings, machine and versions of the run |
+
+Every sheet has filters on its header row; numbers are numbers. For a
+table of your own, insert a pivot table on *Statistics* or *Measurements*
+(rows: `workload`, columns: `database`, values: `median` or `value`,
+filters: `metric`, `cache`, `variant`).
+
+**pandas** (without installing it in the project) or **R**: `data/` holds
+the same as CSV: `measurements.csv` (every value), `summary.csv`,
+`comparison.csv`, `conditions.csv`.
 
 ```bash
 # DBLP: median latency (ms) of each query and variant, both databases side by side
 uv run --with pandas python -c "
 import pandas as pd
-df = pd.read_csv('results/<date>_dblp/results.csv')
+df = pd.read_csv('results/<date>_report/data/measurements.csv')
 q = df[(df.phase == 'query') & (df.metric == 'latency_ms') & (df.cache == 'warm')]
-print(q.groupby(['workload', 'database', 'variant'])['value'].median().unstack('database').round(2))
+print(q.groupby(['workload', 'variant', 'database'])['value'].median().unstack('database').round(2))
 "
 
-# YCSB: median throughput (operations/s) of each workload
+# Several runs together (another machine of the group, another setting...):
+# measurements.csv has run_name and mode on every row
 uv run --with pandas python -c "
-import pandas as pd
-df = pd.read_csv('results/<date>_ycsb/results.csv')
+import glob, pandas as pd
+df = pd.concat(pd.read_csv(p) for p in glob.glob('results/*_report/data/measurements.csv'))
 t = df[(df.phase == 'run') & (df.operation == 'OVERALL') & (df.metric == 'throughput_ops_s')]
-print(t.groupby(['workload', 'database'])['value'].median().unstack('database').round(0))
+print(t.groupby(['run_name', 'workload', 'database'])['value'].median().unstack('database').round(0))
 "
 ```
 
-The first one prints, for instance:
-
-```text
-database                  couchdb  mongodb
-workload         variant
-author_search    index        NaN     0.85
-                 view        1.80      NaN
-point_read       primary     1.22     0.44
+```r
+df <- read.csv("results/<date>_report/data/measurements.csv")
 ```
 
-`NaN`: the variant does not exist in that database (`view` is CouchDB's,
-`index` MongoDB's). The columns of `results.csv` are described in
-[Runner](#runner); `plans-*.json` tell, for each query, whether it used an
-index (`IXSCAN(author_1)`, `mango index type_year`, `view`) or read
-everything (`COLLSCAN`, `_all_docs`).
+Columns of `measurements.csv`: `run_name` and `mode` (of the whole run),
+then those of `results.csv` ([Runner](#runner)): `run`, `part`,
+`database`, `workload`, `variant`, `phase`, `operation`, `cache`,
+`repetition`, `sample`, `metric`, `value`, `unit`. In a pivot by database,
+an empty cell (`NaN`) is a variant the database does not have (`view` is
+CouchDB's, `index` MongoDB's).
+
+The run directories keep the raw material: `results/<date>_<part>/run.log`
+(the whole output; `WARNING` lines), `plans-<database>.json` (the index each
+DBLP query used: `IXSCAN(author_1)`, `mango index type_year`, `view`, or
+`COLLSCAN`, `_all_docs` when it read everything), `ycsb/` (the YCSB
+exports).
 
 ---
 
@@ -430,7 +487,7 @@ uv run bench setup                    # once (and after a change of uv.lock or o
 uv run bench load [--sample [N]]      # DBLP data in both databases, if missing
 uv run bench run test|normal|custom   # see Modes and progress
 uv run bench status                   # progress of the run in progress
-uv run bench report [RUN...]          # statistics and charts
+uv run bench analyze [RUN] [--open]   # the report of a run (see Analysing the results)
 uv run bench test                     # unit tests
 ```
 
@@ -447,7 +504,8 @@ measurements run in the [benchmark client](#benchmark-client)
 (`docker compose run --rm client python -m bench.ycsb|bench.dblp_workload ...`).
 Both databases always get the same parameters.
 
-Each run writes `results/<date>_<part>/`:
+Each run writes `results/<date>_<part>/`, and its report
+`results/<date>_report/` ([Analysing the results](#analysing-the-results)):
 
 | File | Content |
 |---|---|
@@ -456,7 +514,6 @@ Each run writes `results/<date>_<part>/`:
 | `run.log` | the output of the run |
 | `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it); cold-cache exports are `load-cold-<rep>`, `run-cold-<rep>` |
 | `params.json`, `plans-<database>.json`, `ingest-<database>/` | part B: query parameters and expected results, query plans, loads |
-| `report/` | written at the end of the run and by `bench report`: `summary.csv`, `report.md`, charts |
 
 Format of `results.csv` (`bench/output.py`), one row per value:
 
@@ -665,20 +722,19 @@ size right after the build, before compaction.
 ## Statistics and charts
 
 How to read and use them: [Analysing the results](#analysing-the-results).
-Definitions: `uv run bench report [RUN...]` (by default the latest YCSB and
-DBLP runs; `run` also writes it at the end of each part) writes
-`<run>/report/`:
+Definitions (`bench/report.py`, assembled by `bench/analyze.py` into
+`results/<date>_report/`):
 
-* `summary.csv`: for every (database, workload, variant, phase, operation,
+* `data/summary.csv`: for every (database, workload, variant, phase, operation,
   cache, metric), the number of values, **median, p95** (linear
   interpolation between ranks), **min, max**, mean and standard deviation.
   YCSB: over the repetitions (each value is the summary YCSB computed for one
   run); DBLP queries: over every execution (all parameters, all
   repetitions).
-* `report.md`: the tables of the run (YCSB throughput and latencies, DBLP
-  query latencies warm and cold, index builds, disk usage, writes), with
-  the conditions of the run (date, commit, `measurement_conditions`...).
-* Charts, MongoDB in blue and CouchDB in orange everywhere (a pair validated
+* The tables of the run (YCSB throughput and latencies, DBLP query
+  latencies warm and cold, index builds, disk usage, writes), in
+  `report.html` and `report.md` after the comparison at a glance.
+* Charts (`charts/`), MongoDB in blue and CouchDB in orange everywhere (a pair validated
   for colour-vision deficiencies): `ycsb_throughput_run.png`,
   `ycsb_throughput_load.png`, `ycsb_latency_p95.png`,
   `dblp_query_latency.png` (median and min–p95 per query and variant, log

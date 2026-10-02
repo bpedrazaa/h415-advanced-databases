@@ -1083,10 +1083,10 @@ mvn test -pl site.ycsb:mongodb-binding,site.ycsb:couchdb-binding -am
 The tests use a separate `ycsb_test` database and read their connection
 settings from `conf/`. They are skipped when a database is not running.
 
-The unit tests of the runner and of part B check the logic of the code on
-tiny hand-written data (a 10-publication XML file with its own DTD, a few
-JSON Lines documents, small settings files): no Docker, no database, under
-a second. They do not measure anything; the benchmark itself is checked by
+The unit tests of the runner, of the analysis and of part B check the logic
+of the code on tiny hand-written data (a 10-publication XML file with its
+own DTD, a few JSON Lines documents, small settings files, synthetic runs):
+no Docker, no database, under a second. They do not measure anything; the benchmark itself is checked by
 its test mode, `uv run bench run test` (see [Modes and progress](#modes-and-progress)).
 
 ```bash

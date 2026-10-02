@@ -176,6 +176,8 @@ def parse_args(argv):
     parser.add_argument("--sample-size", type=int, default=1000, help="default: 1000")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
                         help=f"seed of the sample (default: {DEFAULT_SEED})")
+    parser.add_argument("--output", type=Path,
+                        help="results directory (default: results/dblp/<date>_verify)")
     return parser.parse_args(argv)
 
 
@@ -185,7 +187,7 @@ def main(argv=None):
     manifest = common.load_manifest(jsonl)
     common.check_docker_network()
     couch = common.CouchDB()
-    output = common.new_results_dir("verify")
+    output = common.new_results_dir("verify", args.output)
     common.write_meta(output / "meta.txt", {
         "date": common.now_iso(),
         "part": "dblp",

@@ -3,15 +3,19 @@
     python -m bench.dblp_workload --database mongodb --target dblp
         --params results/<run>/params.json --run-dir results/<run> [options]
 
-Steps (--steps, all by default):
+Steps (--steps; prepare,noindex,build,index by default):
 
   prepare  remove the documents a stopped run may have left, drop the
            secondary indexes, check that the database holds the documents
-           the parameters were computed from
+           the parameters were computed from, compact, measure the disk
   noindex  queries without secondary index, then writes
-  build    build each index, timed separately (bench/dblp_indexes.py)
+  build    build each index, timed separately (bench/dblp_indexes.py), then
+           compact and measure the disk again
   index    queries with the indexes, then writes (and, in CouchDB, the time
            to bring the indexes up to date after each write)
+  cold     one cold series: --series QUERY/VARIANT run once over its
+           parameters, right after the runner restarted the database
+           (--list-series prints the series of the index state)
 
 Before any measurement of a step, every query of the step is run once with
 each of its parameters and its result compared with the expected one
@@ -31,6 +35,10 @@ bulk_write of $set, delete_many, acknowledged with {w: 1, j: true}. CouchDB:
 _bulk_docs; an update or delete first reads the revisions (2 requests), as
 CouchDB requires them.
 
+Disk usage is measured after an explicit compaction of the data and of the
+indexes (--no-compact skips it), since the size of the files depends on
+their history otherwise.
+
 Results: rows of <run>/results.csv; query plans in <run>/plans-<database>.json.
 """
 
@@ -45,7 +53,8 @@ from bench.dblp_queries import QUERIES, signature, target as make_target
 from bench.output import ResultWriter
 from dblp import common
 
-STEPS = ("prepare", "noindex", "build", "index")
+STEPS = ("prepare", "noindex", "build", "index", "cold")
+DEFAULT_STEPS = "prepare,noindex,build,index"  # cold series are driven by the runner
 WRITE_PREFIX = "bench-write/"
 UPDATED = " [updated]"
 
@@ -120,10 +129,48 @@ class Workload:
                     for metric, value, unit in (("latency_ms", elapsed * 1000, "ms"),
                                                 ("results", count, "count")):
                         self.results.write(workload=query, variant=variant, phase="query",
-                                           repetition=repetition, sample=sample,
+                                           cache="warm", repetition=repetition, sample=sample,
                                            metric=metric, value=value, unit=unit)
             common.log(f"{step}: {query}/{variant}: {repetitions} x {len(parameters)} "
                        f"executions in {time.perf_counter() - started:,.1f} s")
+
+    def series(self):
+        """The (query, variant) of the index state, for the cold series."""
+        series = [{"query": "point_read", "variant": "primary"}] if "point_read" in self.queries else []
+        return series + [{"query": q, "variant": v} for q, v, _, _ in self.plan(indexed=True)]
+
+    def cold(self):
+        """One cold series: each parameter once, right after a restart."""
+        query, variant = self.args.series.split("/")
+        parameters = self.params[query]
+        if variant == "noindex":
+            parameters = parameters[:self.args.scan_params]
+        started = time.perf_counter()
+        for sample, parameter in enumerate(parameters):
+            elapsed, count = self.execute(query, variant, parameter)
+            for metric, value, unit in (("latency_ms", elapsed * 1000, "ms"),
+                                        ("results", count, "count")):
+                self.results.write(workload=query, variant=variant, phase="query", cache="cold",
+                                   repetition=self.args.repetition, sample=sample,
+                                   metric=metric, value=value, unit=unit)
+        common.log(f"cold [{self.args.repetition}]: {query}/{variant}: {len(parameters)} "
+                   f"executions in {time.perf_counter() - started:,.1f} s")
+
+    def disk(self, state):
+        """Compacts (unless --no-compact) and records the size of the data and
+        of each index."""
+        if not self.args.no_compact:
+            seconds = indexes.compact(self.target)
+            self.results.write(workload="all", variant=state, phase="compaction", repetition=1,
+                               metric="duration_s", value=seconds, unit="s")
+            common.log(f"{state}: compaction in {seconds:,.1f} s")
+        for name, implementation, file_bytes, logical_bytes in indexes.sizes(self.target):
+            for metric, value in (("file_bytes", file_bytes), ("logical_bytes", logical_bytes)):
+                if value is not None:
+                    self.results.write(workload=name, variant=state, phase="disk",
+                                       operation=implementation, repetition=1,
+                                       metric=metric, value=value, unit="bytes")
+            common.log(f"{state}: disk: {name} ({implementation}): {file_bytes / 1e6:,.1f} MB")
 
     # -- steps ---------------------------------------------------------------
 
@@ -140,6 +187,7 @@ class Workload:
             common.die(f"prepare: the database holds {count:,} documents, the parameters were "
                        f"computed from {self.params['total']:,} ({self.params['jsonl']})")
         common.log(f"prepare: {count:,} documents, no secondary index")
+        self.disk("noindex")
 
     def queries_and_writes(self, step, indexed):
         if indexes.secondary_indexes(self.target) and not indexed:
@@ -158,6 +206,7 @@ class Workload:
                                    operation=implementation, repetition=1,
                                    metric=metric, value=value, unit=unit)
             common.log(f"build: {name} ({implementation}): {seconds:,.1f} s, {size / 1e6:,.1f} MB")
+        self.disk("index")
 
     def writes(self, step, indexed):
         templates = self.params["write_templates"]
@@ -185,6 +234,8 @@ class Workload:
                 self.build()
             elif step == "index":
                 self.queries_and_writes("index", indexed=True)
+            elif step == "cold":
+                self.cold()
             else:
                 common.die(f"unknown step {step} (expected {', '.join(STEPS)})")
 
@@ -281,17 +332,29 @@ def main(argv=None):
     parser.add_argument("--target", default="dblp", help="database name (default: dblp)")
     parser.add_argument("--params", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
-    parser.add_argument("--steps", default=",".join(STEPS))
+    parser.add_argument("--steps", default=DEFAULT_STEPS, help=f"among {','.join(STEPS)}")
     parser.add_argument("--queries", help=f"subset of {','.join(QUERIES)}")
     parser.add_argument("--repetitions", type=int, default=10)
     parser.add_argument("--warmup", type=int, default=1, help="warm-up rounds (at least 1: the check)")
     parser.add_argument("--scan-params", type=int, default=3)
     parser.add_argument("--scan-repetitions", type=int, default=3)
     parser.add_argument("--write-repetitions", type=int, default=10, help="0: no writes")
+    parser.add_argument("--no-compact", action="store_true",
+                        help="measure the disk without compacting first")
+    parser.add_argument("--series", help="cold step: QUERY/VARIANT")
+    parser.add_argument("--repetition", type=int, default=1, help="cold step: repetition number")
+    parser.add_argument("--list-series", action="store_true",
+                        help="print the (query, variant) of the cold series as JSON and stop")
     args = parser.parse_args(argv)
     args.warmup = max(1, args.warmup)
+    if "cold" in args.steps.split(",") and not args.series and not args.list_series:
+        parser.error("the cold step needs --series QUERY/VARIANT")
     try:
-        Workload(args).run()
+        workload = Workload(args)
+        if args.list_series:
+            print(json.dumps(workload.series()))
+            return
+        workload.run()
     except Mismatch as e:
         common.die(f"results differ from the expected ones, nothing more is measured: {e}")
 

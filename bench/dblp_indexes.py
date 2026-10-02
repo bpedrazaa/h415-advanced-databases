@@ -177,3 +177,85 @@ def secondary_indexes(target):
         return [name for name in target.collection.index_information() if name != "_id_"]
     return [ddoc for ddoc, _ in couch_design_documents(target)]
 
+
+
+# ---------------------------------------------------------------------------
+# Compaction and disk usage
+#
+# Sizes are measured after an explicit compaction, so that they do not depend
+# on the history of the files (CouchDB appends every change; WiredTiger keeps
+# freed space). Each row: (name, implementation, file bytes, logical bytes),
+# name being "data" for the documents, "_id" for the primary index (MongoDB;
+# in CouchDB it is in the database file) or the logical index name.
+
+COMPACTION_POLL = 1.0
+
+
+def mongo_index_names():
+    """MongoDB index name (author_1...) -> logical name."""
+    names = {"_id_": "_id"}
+    for name, keys in MONGO_INDEXES.items():
+        names["_".join(f"{field}_{order}" for field, order in keys)] = name
+    return names
+
+
+def mongo_compact(target):
+    """Compacts the collection and its indexes (blocks until done)."""
+    target.collection.database.command("compact", target.collection.name)
+
+
+def mongo_sizes(target):
+    stats = target.collection.database.command("collStats", target.collection.name)
+    names = mongo_index_names()
+    rows = [("data", "collection", stats["storageSize"], stats["size"])]
+    for index, size in sorted(stats["indexSizes"].items()):
+        rows.append((names.get(index, index), index, size, None))
+    return rows
+
+
+def _couch_wait_compaction(target, info_path, running):
+    """Waits for a compaction to start (it may already be over for a small
+    file), then to end."""
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and not running(target._get(info_path)):
+        time.sleep(0.2)
+    while running(target._get(info_path)):
+        time.sleep(COMPACTION_POLL)
+
+
+def couch_compact(target):
+    """Compacts the database, then the index of every design document."""
+    headers = {"Content-Type": "application/json"}
+    response = target.couch.request("POST", f"{target.db}/_compact", headers=headers)
+    if response.status_code != 202:
+        raise RuntimeError(f"_compact: HTTP {response.status_code} {response.text[:300]}")
+    _couch_wait_compaction(target, "", lambda info: info["compact_running"])
+    for ddoc, _ in couch_design_documents(target):
+        name = ddoc.split("/", 1)[1]
+        response = target.couch.request("POST", f"{target.db}/_compact/{name}", headers=headers)
+        if response.status_code != 202:
+            raise RuntimeError(f"_compact/{name}: HTTP {response.status_code} {response.text[:300]}")
+        _couch_wait_compaction(target, f"_design/{name}/_info",
+                               lambda info: info["view_index"]["compact_running"])
+
+
+def couch_sizes(target):
+    info = target._get("")
+    rows = [("data", "database", info["sizes"]["file"], info["sizes"]["external"])]
+    present = {ddoc.split("/", 1)[1] for ddoc, _ in couch_design_documents(target)}
+    for ddoc, _, name, implementation in couch_indexes():
+        if ddoc in present:
+            index = target._get(f"_design/{ddoc}/_info")["view_index"]
+            rows.append((name, implementation, index["sizes"]["file"], index["sizes"]["active"]))
+    return rows
+
+
+def compact(target):
+    """Compacts data and indexes; returns the seconds it took."""
+    started = time.perf_counter()
+    (mongo_compact if target.name == "mongodb" else couch_compact)(target)
+    return time.perf_counter() - started
+
+
+def sizes(target):
+    return (mongo_sizes if target.name == "mongodb" else couch_sizes)(target)

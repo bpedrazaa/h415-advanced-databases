@@ -13,6 +13,10 @@ Docker network.
 The YCSB exports go to <run>/ycsb/<workload>/<database>/<phase>-<rep>.json
 (the layout of bench.sh: analysis/summarize.py reads <run>/ycsb), and their
 measurements are added to <run>/results.csv.
+
+Cold cache: the runner calls this step with --phases load, restarts the
+database, then calls it with --phases run; with --cache cold, the exports
+are named load-cold-<rep> and run-cold-<rep>, and the rows are marked cold.
 """
 
 import argparse
@@ -126,6 +130,20 @@ def result_rows(metrics):
     return rows
 
 
+def run_phase(args, workload, directory, suffix, tag, results, failed_runs):
+    common.log(f"{tag}: run ({args.operations:,} operations)")
+    prefix = directory / f"run{suffix}-{args.repetition}"
+    metrics = run_ycsb("run", args.database, workload, prefix,
+                       args.records, args.operations, args.threads)
+    # Failed operations are part of the results (e.g. CouchDB update
+    # conflicts with several threads): reported, not fatal.
+    if ycsb_results.failures(metrics):
+        failed_runs.append(f"{tag}: {ycsb_results.failures(metrics)}")
+    for operation, metric, value, unit in result_rows(metrics):
+        results.write(workload=workload.name, phase="run", operation=operation,
+                      metric=metric, value=value, unit=unit)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -136,24 +154,34 @@ def main(argv=None):
     parser.add_argument("--records", type=int, default=100_000)
     parser.add_argument("--operations", type=int, default=100_000)
     parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--phases", default="load,run",
+                        help="load (reset + load), run, or both (default)")
+    parser.add_argument("--cache", choices=("warm", "cold"), default="warm",
+                        help="label of the measurements (the runner restarts the database "
+                             "between load and run for cold)")
     args = parser.parse_args(argv)
+    phases = args.phases.split(",")
+    suffix = "" if args.cache == "warm" else "-cold"
     # YCSB runs in YCSB-0.17.0/: its export path must be absolute.
     args.run_dir = args.run_dir.resolve()
 
     results = ResultWriter(args.run_dir, part="ycsb", database=args.database,
-                           repetition=args.repetition)
+                           cache=args.cache, repetition=args.repetition)
     failed_runs = []
     for name in args.workloads.split(","):
         workload = resolve_workload(name)
         directory = args.run_dir / "ycsb" / workload.name / args.database
         directory.mkdir(parents=True, exist_ok=True)
-        tag = f"[{args.repetition}] {workload.name} on {args.database}"
+        tag = f"[{args.repetition}] {workload.name} on {args.database} ({args.cache})"
+        if "load" not in phases:
+            run_phase(args, workload, directory, suffix, tag, results, failed_runs)
+            continue
 
         common.log(f"{tag}: reset")
         reset_database(args.database)
 
         common.log(f"{tag}: load ({args.records:,} records)")
-        prefix = directory / f"load-{args.repetition}"
+        prefix = directory / f"load{suffix}-{args.repetition}"
         metrics = run_ycsb("load", args.database, workload, prefix,
                            args.records, args.operations, args.threads)
         inserted = ycsb_results.return_codes(metrics, "INSERT").get("OK", 0)
@@ -163,18 +191,8 @@ def main(argv=None):
         for operation, metric, value, unit in result_rows(metrics):
             results.write(workload=workload.name, phase="load", operation=operation,
                           metric=metric, value=value, unit=unit)
-
-        common.log(f"{tag}: run ({args.operations:,} operations)")
-        prefix = directory / f"run-{args.repetition}"
-        metrics = run_ycsb("run", args.database, workload, prefix,
-                           args.records, args.operations, args.threads)
-        # Failed operations are part of the results (e.g. CouchDB update
-        # conflicts with several threads): reported, not fatal.
-        if ycsb_results.failures(metrics):
-            failed_runs.append(f"{tag}: {ycsb_results.failures(metrics)}")
-        for operation, metric, value, unit in result_rows(metrics):
-            results.write(workload=workload.name, phase="run", operation=operation,
-                          metric=metric, value=value, unit=unit)
+        if "run" in phases:
+            run_phase(args, workload, directory, suffix, tag, results, failed_runs)
 
     for message in failed_runs:
         common.log(f"WARNING: some operations did not succeed: {message}")

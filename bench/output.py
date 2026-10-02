@@ -10,8 +10,12 @@ Columns of results.csv:
   database    mongodb | couchdb
   workload    YCSB workload (workloada...) or DBLP query / index / "writes"
   variant     DBLP: primary, noindex, index, mango, view; YCSB: empty
-  phase       YCSB: load, run; DBLP: query, index_build, write, index_refresh, ingest
-  operation   YCSB: OVERALL, READ, UPDATE...; DBLP writes: insert, update, delete
+  phase       YCSB: load, run; DBLP: query, index_build, write, index_refresh,
+              compaction, disk, ingest
+  operation   YCSB: OVERALL, READ, UPDATE...; DBLP writes: insert, update, delete;
+              index builds, compactions and sizes: the index or the data
+  cache       warm (measured after the warm-up) or cold (right after a restart
+              of the database); empty when it does not apply
   repetition  1..N
   sample      DBLP: index of the query parameter; YCSB: empty
   metric      e.g. latency_ms, results, throughput_ops_s, latency_p95_us, duration_s
@@ -23,7 +27,7 @@ import csv
 from pathlib import Path
 
 FIELDS = ["run", "part", "database", "workload", "variant", "phase", "operation",
-          "repetition", "sample", "metric", "value", "unit"]
+          "cache", "repetition", "sample", "metric", "value", "unit"]
 RESULTS_NAME = "results.csv"
 
 
@@ -49,6 +53,8 @@ class ResultWriter:
 
 
 def read_results(path):
-    """Rows of a results.csv, with value as a float."""
+    """Rows of a results.csv, with value as a float. Files written before a
+    column existed get it empty."""
     with open(path, newline="") as f:
-        return [{**row, "value": float(row["value"])} for row in csv.DictReader(f)]
+        return [{**{field: "" for field in FIELDS}, **row, "value": float(row["value"])}
+                for row in csv.DictReader(f)]

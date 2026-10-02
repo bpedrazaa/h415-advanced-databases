@@ -21,7 +21,7 @@ advanced-databases/
 ├── conf/                       # how YCSB connects to each database (client side)
 │   ├── mongodb.properties
 │   └── couchdb.properties
-├── scripts/
+├── scripts/                    # part A on its own, Linux only (bash): the command `bench` replaces them
 │   ├── setup.sh                # start the databases, prepare CouchDB, build YCSB
 │   ├── bench.sh                # reset → load → run → export, for every combination
 │   ├── reset.sh                # empty the benchmark databases
@@ -31,13 +31,21 @@ advanced-databases/
 │   └── summarize.py            # CSV tables + charts of a benchmark run
 ├── results/                    # one directory per benchmark run (created by bench.sh)
 │   └── dblp/                   # one directory per DBLP pipeline step (load, verify)
-├── Makefile                    # make setup, data, load, bench-ycsb, bench-dblp, bench, report, sample, test
-├── bench/                      # the runner (both parts): bench.run, part A step, part B queries, report
+├── pyproject.toml, uv.lock     # Python project (uv): dependencies pinned, the command `bench`
+├── bench/                      # the command and the runner, for both parts
+│   ├── cli.py                  # uv run bench setup|data|load|run|status|report|test
+│   ├── presets/                # the test and normal modes (TOML)
+│   ├── config.py, plan.py      # settings of a run, its steps and their estimated duration
+│   ├── progress.py, run.py     # live progress; execution (one database at a time)
+│   ├── docker.py               # docker compose, resources computed from what Docker sees
+│   ├── ycsb.py, dblp_*.py      # the measurements (run in the client container)
+│   ├── report.py               # statistics and charts
 │   └── tests/
+├── custom.example.toml         # template of the custom mode (copy to custom.toml)
+├── Makefile                    # optional shortcuts for `uv run bench ...`
 ├── dblp/                       # part B: DBLP conversion, sampling, loading and verification
 │   └── tests/
 ├── docs/                       # project notes (état des lieux)
-├── requirements.txt            # Python dependencies of dblp/ (pinned)
 └── YCSB-0.17.0/                # YCSB core + the mongodb and couchdb bindings
 ```
 
@@ -49,33 +57,44 @@ The three concerns are kept apart: **where** to run (`conf/`), **what** to run
 
 # Requirements
 
-* Java 8+ (tested with Java 21)
-* Maven 3.1+
-* Docker with Compose v2 (`docker compose`)
-* curl, Python 3 (plus `matplotlib` for the charts, optional)
-* Part B: Python 3.12 with the packages of `requirements.txt`, in a virtual
-  environment (see [Part B — DBLP](#part-b--dblp))
-* A bash shell: Linux, macOS, or WSL / Git Bash on Windows
+On **Linux, Windows or macOS**, only:
+
+* **Docker** with Compose v2 (`docker compose`): Docker Engine on Linux,
+  Docker Desktop (WSL 2 backend) on Windows and macOS. The databases and
+  the benchmark client (Java, Maven, Python and the MongoDB tools) are
+  containers.
+* **uv** (<https://docs.astral.sh/uv/>): it installs Python 3.12 and the
+  pinned packages of `uv.lock`, and runs the command `bench`.
+  Linux/macOS: `curl -LsSf https://astral.sh/uv/install.sh | sh`;
+  Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+* About 40 GB of free disk for part B (see [Reproducing](#reproducing-the-benchmark)).
+
+The scripts of `scripts/` (part A alone, the first version of the
+benchmark) still work on Linux and need bash, Java 8+ and Maven on the host.
 
 ---
 
 # Quick start
 
-With `make` (each target calls the [runner](#runner); `make help` lists them):
+The same commands on Linux, Windows (PowerShell) and macOS:
 
 ```bash
-cp docker/.env.example docker/.env   # then set the credentials in it
-make setup                           # databases, YCSB, client image, Python environment
-make data load                       # DBLP: dblp.xml -> dblp.jsonl, loaded and verified
-make sample                          # the whole chain on reduced data (a few minutes)
-make bench                           # part A then part B (hours, see Reproducing)
-make report                          # tables and charts of the latest runs
+uv run bench setup        # Docker checked, docker/.env, client image, YCSB built, databases up
+uv run bench data         # DBLP: dblp.xml -> dblp.jsonl (once, ~8 min)
+uv run bench load         # DBLP data into both databases if missing, verified (~40 min once)
+uv run bench run test     # every step on reduced data (~10-15 min): does everything work?
+uv run bench run normal   # the complete benchmark (~9-10 h, see Modes)
+uv run bench report       # tables and charts of the latest runs
 ```
+
+`uv run bench run` shows the plan and its estimated duration before it
+starts, then the progress live (`uv run bench status` from another
+terminal). See [Modes and progress](#modes-and-progress).
 
 The full procedure, with the conditions of a measurement, is in
 [Reproducing the benchmark](#reproducing-the-benchmark).
 
-With the scripts of part A only, on the host:
+With the scripts of part A only, on a Linux host (bash, Java, Maven):
 
 ```bash
 cp docker/.env.example docker/.env     # then set the credentials in it
@@ -133,48 +152,48 @@ and prints the tables as Markdown, ready for the report.
 
 # Reproducing the benchmark
 
-From a fresh clone, on Linux:
+From a fresh clone, on Linux, Windows or macOS (the commands are the same;
+on Windows, run them in PowerShell or Windows Terminal):
 
-1. **Requirements**: Docker with Compose v2, Java 21 and Maven (YCSB is
-   built on the host by `scripts/setup.sh`), Python 3.12 with `uv` or the
-   `python3-venv` package, `make`. About 40 GB of free disk (DBLP XML and
+1. **Requirements**: Docker (Compose v2) and uv, see
+   [Requirements](#requirements). About 40 GB of free disk (DBLP XML and
    JSON Lines 9 GB, MongoDB 3 GB, CouchDB 8 GB of data and up to 16 GB of
-   indexes before compaction). The resources in `docker/.env.example` assume
-   8 cores / 16 threads and 12 GB of memory: adapt `DB_CPUSET`, `DB_MEMORY`,
-   `CLIENT_CPUSET` to the machine (whole physical cores, see
-   [Infrastructure](#infrastructure)).
+   indexes before compaction). On Windows and macOS, give Docker Desktop
+   enough of the machine (Settings → Resources; 8 CPUs and 12 GB as on the
+   reference machine, or less: the resources of the containers adapt), and
+   prefer a clone inside WSL (`\\wsl$\...`): files read from a Windows drive
+   are slower in the containers.
 2. **Data**: `dblp.xml.gz` and `dblp.dtd` from <https://dblp.org/xml/>,
-   uncompressed into the parent directory of the repository (or set
-   `DBLP_DIR`). The counts of `EXPECTED_COUNTS` in `dblp/dblp_to_jsonl.py`
-   are those of the dump of 2026-09-26: a newer dump needs its own.
-3. **Settings**: `cp docker/.env.example docker/.env`, then the credentials
-   (the same as in `conf/*.properties`).
-4. **Setup and data** (about an hour, once):
+   uncompressed into the parent directory of the repository (or set the
+   environment variable `DBLP_DIR`). The counts of `EXPECTED_COUNTS` in
+   `dblp/dblp_to_jsonl.py` are those of the dump of 2026-09-26: a newer
+   dump needs its own.
+3. **Setup and data** (about an hour, once):
 
    ```bash
-   make setup        # databases, YCSB, client image, .venv
-   make data         # dblp.xml -> dblp.jsonl (~8 min)
-   make load         # both databases (~30 min) and verification (~10 min)
-   make sample       # check of the whole chain on reduced data (~10 min)
+   uv run bench setup     # creates docker/.env (credentials of conf/*.properties) if missing,
+                          # builds the client image and YCSB, starts the databases
+   uv run bench data      # dblp.xml -> dblp.jsonl (~8 min)
+   uv run bench load      # both databases (~30 min) and verification (~10 min)
+   uv run bench run test  # the whole chain on reduced data (~10-15 min)
    ```
 
-5. **Conditions of a measurement**: AC power, `powerprofilesctl set
-   performance`, other applications closed; for cold starts from the disk,
-   the sudo rule of [Cold and warm cache](#cold-and-warm-cache). The runner
-   checks the power state and writes it in `meta.txt`
+4. **Conditions of a measurement**: AC power, the performance power profile
+   (Linux: `powerprofilesctl set performance`; Windows: the *High
+   performance* plan), other applications closed. The runner reads the power
+   state, warns before starting, and writes it in `meta.txt`
    (`measurement_conditions=ok`, or what is wrong).
-6. **Measurements** (hours: run them overnight, or one part at a time):
+5. **Measurements** (hours: run them overnight):
 
    ```bash
-   make bench-ycsb                                  # ~3 h with the defaults
-   make bench-dblp ARGS="--drop-caches"             # ~5-6 h with the defaults
-   make report                                      # report/ of both runs
+   uv run bench run normal     # ~9-10 h: YCSB ~3 h, DBLP ~6-7 h
+   uv run bench run custom     # or your own settings (custom.toml)
+   uv run bench report         # report/ of the latest runs (also written at the end of a run)
    ```
 
-   With the defaults, part B spends most of its time in CouchDB: scans
-   without index (~4.5 min each) and view builds (~1.5 h). Every option of
-   [the runner](#runner) can be passed in `ARGS`.
-7. **Results**: commit `results/<date>_ycsb/` and `results/<date>_dblp/`
+   With the normal settings, part B spends most of its time in CouchDB:
+   scans without index (~4.5 min each) and view builds (~1.5 h).
+6. **Results**: commit `results/<date>_ycsb/` and `results/<date>_dblp/`
    (their `report/` included); `meta.txt` holds everything needed to
    interpret them.
 
@@ -193,7 +212,10 @@ From a fresh clone, on Linux:
 The credentials of `docker/.env` must be those of `conf/*.properties`. MongoDB
 only reads them when its volume is created: to change them afterwards, change
 the user in MongoDB, or recreate the volume (`docker compose down -v` in
-`docker/` **deletes the data**; `scripts/setup.sh` starts the stack again).
+`docker/` **deletes the data**; `uv run bench setup` starts the stack again).
+
+`uv run bench setup` creates `docker/.env` from `docker/.env.example` with the
+credentials of `conf/*.properties` when it does not exist.
 
 MongoDB is pinned to 7.0: MongoDB 8.x refuses to start on Linux kernels 6.19
 and newer ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)).
@@ -214,14 +236,20 @@ measurements. Every setting below is in `docker/docker-compose.yml`,
 | Memory | each database 4 GB, client 2 GB, no swap (`memswap_limit` = `mem_limit`) | the same budget for both databases; the page cache of their files is counted in it |
 | MongoDB cache | WiredTiger 1.5 GB (`--wiredTigerCacheSizeGB`) | what MongoDB chooses itself in a 4 GB container (50% of memory − 1 GB), made explicit |
 | CouchDB | `n=1`, `q=2`; automatic compaction and index cleanup off | one copy per document on a single node; two shards per database (the default, one per physical core); compactions are triggered explicitly (before measuring disk usage) instead of at unpredictable times: the compaction daemon still queues jobs, visible in `/_node/_local/_smoosh/status`, but never starts them |
-| One database at a time | `scripts/start-db.sh mongodb` or `couchdb` | both databases have the same CPUs |
+| One database at a time | `uv run bench` starts only the measured one (`scripts/start-db.sh mongodb` or `couchdb` by hand, on Linux) | both databases have the same CPUs |
 | Ports | published on `127.0.0.1` only | they were published on every interface, with the default credentials |
 | Credentials | `docker/.env` | no credentials in the compose file |
 | Shutdown | `stop_grace_period: 1m` | clean shutdowns when a container is restarted for a cold-cache measurement |
 
-The CPU sets and memory limits can be changed in `docker/.env`. On another
-machine, give each container whole physical cores (`lscpu -e=CPU,CORE` lists
-the threads of each core) and leave some to the system.
+When they are not set in `docker/.env`, `uv run bench` computes the CPU
+sets and memory limits from what Docker sees (`docker info`: the machine on
+Linux, the Docker Desktop virtual machine elsewhere), `bench/docker.py`:
+the databases on the third quarter of the CPUs with 33% of the memory (at
+most 4 GB), the client on the last quarter with 16% (at most 2 GB), the
+first half left to the system; on the reference machine (16 CPUs, 12.7 GB)
+this gives exactly the values above. To give each container whole physical
+cores on a machine with SMT, set them in `docker/.env` (`lscpu -e=CPU,CORE`
+lists the threads of each core on Linux).
 
 **CouchDB settings.** `couchdb.ini` is mounted outside `/opt/couchdb` and
 copied into `etc/local.d` by the `entrypoint` of the service: the entrypoint of
@@ -241,10 +269,10 @@ docker compose -f docker/docker-compose.yml run --rm client <command>
 
 | | |
 |---|---|
-| Image | `benchmark-client:1`: Ubuntu 24.04, OpenJDK 21.0.12.1 (the Java of the host) and Maven 3.8.7, Python 3.12 with `requirements.txt`, git, and `mongosh`, `mongoimport`, `mongoexport` copied from the pinned `mongo` image |
+| Image | `benchmark-client:1`: Ubuntu 24.04, OpenJDK 21.0.12.1 and Maven 3.8.7 (YCSB is built in it by `bench setup`), Python 3.12 with the packages of `uv.lock`, git, and `mongosh`, `mongoimport`, `mongoexport` copied from the pinned `mongo` image |
 | Files | the repository at `/bench` (working directory), `DBLP_DIR` at `/dblp`, a volume for the Maven cache |
 | User | uid 1000 (`CLIENT_UID`), so that the files it writes belong to the host user |
-| Environment | the credentials of `docker/.env`; `COUCHDB_URL=http://couchdb:5984`, `MONGO_HOST=mongodb:27017`, `MONGO_TOOLS=local` (the MongoDB tools of the image, not `docker run`) |
+| Environment | the credentials of `docker/.env`; `COUCHDB_URL=http://couchdb:5984`, `MONGO_HOST=mongodb:27017`, `MONGO_TOOLS=local` (the MongoDB tools of the image, not `docker run`); `TZ`, the offset of the host (set by `bench`) |
 
 The profile `client` keeps it out of `docker compose up`. For example:
 
@@ -273,25 +301,29 @@ succeed.
 
 # Runner
 
-`bench.run` runs a whole benchmark with one command, for either part, with
-the same infrastructure, resources and metadata (`make` calls it):
+`uv run bench` runs a whole benchmark with one command, for both parts,
+with the same infrastructure, resources and metadata, on Linux, Windows or
+macOS (`bench/cli.py`; `make` only offers shortcuts to it):
 
 ```bash
-docker compose -f docker/docker-compose.yml build client   # once, and after a change of requirements.txt
-.venv/bin/python -m bench.run load                         # DBLP data in both databases, if missing (make load)
-.venv/bin/python -m bench.run ycsb                         # part A (make bench-ycsb)
-.venv/bin/python -m bench.run dblp                         # part B (make bench-dblp)
-.venv/bin/python -m bench.run report [RUN...]              # statistics and charts (make report)
+uv run bench setup                    # once (and after a change of uv.lock or of the client)
+uv run bench load [--sample [N]]      # DBLP data in both databases, if missing
+uv run bench run test|normal|custom   # see Modes and progress
+uv run bench status                   # progress of the run in progress
+uv run bench report [RUN...]          # statistics and charts
+uv run bench test                     # unit tests
 ```
 
-`bench.run load` loads the DBLP data into a database only if it does not
-hold it yet, then verifies both loads; it refuses to replace a target that
-holds other documents without `--force` (a sample target is simply replaced).
+`bench load` loads the DBLP data into a database only if it does not hold
+it yet, then verifies both loads; it refuses to replace a target that holds
+other documents without `--force` (a sample target is simply replaced).
+`bench run` loads what is missing the same way before measuring.
 
-It runs on the host, from the root of the repository (with `docker/.env` in
-place), and drives the infrastructure: only the measured database runs
-(`scripts/start-db.sh`), and it records the metadata of the machine and of
-the containers. The measurements run in the [benchmark client](#benchmark-client)
+It runs on the host, from the root of the repository, and drives the
+infrastructure with `docker compose` (`bench/run.py`, `bench/docker.py`):
+only the measured database runs, it is restarted before the cold series,
+and the metadata of the machine and of the containers are recorded. The
+measurements run in the [benchmark client](#benchmark-client)
 (`docker compose run --rm client python -m bench.ycsb|bench.dblp_workload ...`).
 Both databases always get the same parameters.
 
@@ -304,7 +336,7 @@ Each run writes `results/<date>_<part>/`:
 | `run.log` | the output of the run |
 | `ycsb/` | part A: YCSB exports and logs, in the layout of `scripts/bench.sh` (`analysis/summarize.py results/<run>/ycsb` works on it); cold-cache exports are `load-cold-<rep>`, `run-cold-<rep>` |
 | `params.json`, `plans-<database>.json`, `ingest-<database>/` | part B: query parameters and expected results, query plans, loads |
-| `report/` | written by `bench.run report`: `summary.csv`, `report.md`, charts |
+| `report/` | written at the end of the run and by `bench report`: `summary.csv`, `report.md`, charts |
 
 Format of `results.csv` (`bench/output.py`), one row per value:
 
@@ -324,7 +356,7 @@ single executions, so that medians and percentiles are computed afterwards.
 
 ## Part A in the runner
 
-`bench.run ycsb` does what `scripts/bench.sh` does, with the same YCSB
+Part A does what `scripts/bench.sh` does, with the same YCSB
 bindings, settings (`conf/*.properties`) and measurements: for each
 repetition, each database and each workload, the database is emptied,
 loaded (every insert must succeed) and benchmarked; failed operations are
@@ -335,20 +367,20 @@ the Docker network, through a properties file that only replaces the host
 names), only the measured database runs, and the measurements also go to
 `results.csv`.
 
-| Option | Default |
-|---|---|
-| `--databases` | `mongodb,couchdb` |
-| `--workloads` | `workloada` to `workloadf` |
-| `--records`, `--operations`, `--threads` | 100,000, 100,000, 1 |
-| `--repetitions` | 3 (each is a load and a run of every workload: about 5 minutes per CouchDB load) |
-| `--cache` | `warm` (run right after the load); `cold` (the database is restarted between load and run); `both` (see [Cold and warm cache](#cold-and-warm-cache)) |
-| `--drop-caches` | off: with `cold`, also empty the page cache of the host (sudo) |
-| `--sample` | off: 10,000 records and operations, 1 repetition (explicit options win) |
-| `--output` | `results/<date>_ycsb` |
+Settings (`[ycsb]` of a mode, see [Modes and progress](#modes-and-progress)):
+
+| Setting | Normal | Test |
+|---|---|---|
+| `[run] databases` | `mongodb`, `couchdb` | same |
+| `workloads` | `workloada` to `workloadf` | same |
+| `records`, `operations`, `threads` | 100,000, 100,000, 1 | 1,000, 1,000, 1 |
+| `repetitions` | 3 (each is a load and a run of every workload: about 5 minutes per CouchDB load) | 1 |
+| `cache` | `warm` (run right after the load); `cold` (the database is restarted between load and run); `both` (see [Cold and warm cache](#cold-and-warm-cache)) | `warm` |
+| `[run] drop_caches` | `false`: with `cold`, `true` also empties the page cache | same |
 
 ## Part B in the runner: queries, indexes, writes
 
-`bench.run dblp` computes the query parameters, then, for each database
+Part B loads the data if missing, computes the query parameters, then, for each database
 (alone): `prepare` (removes what a stopped run may have left, drops the
 secondary indexes, checks the number of documents, compacts and measures
 the disk), `noindex` (queries, then writes, without secondary index),
@@ -435,21 +467,19 @@ Every CouchDB index is a design document of its own. Views are JavaScript
   reads the current revisions, as CouchDB requires (2 requests, as in the
   YCSB binding).
 
-| Option | Default |
-|---|---|
-| `--databases` | `mongodb,couchdb` |
-| `--jsonl`, `--target` | `$DBLP_DIR/dblp.jsonl`, database `dblp` |
-| `--steps`, `--queries` | `prepare,noindex,build,index,cold`, all |
-| `--repetitions`, `--warmup` | 10, 1 |
-| `--scan-params`, `--scan-repetitions` | 3, 3 |
-| `--write-repetitions`, `--write-batch` | 10, 1,000 |
-| `--cold-repetitions` | 3 (restarts before each series) |
-| `--drop-caches` | off: also empty the page cache of the host before each cold series (sudo) |
-| `--no-compact` | off: measure the disk without compacting first |
-| `--sample [N]` | off: the random sample of N documents (100,000), database `dblp_sample`, repetitions 3, scans 1 × 1, writes 3, cold 1 |
-| `--seed` | 415 |
-| `--ingest` | off: empty the target and load the whole file again, timed (`ingest` rows) |
-| `--output` | `results/<date>_dblp` (development runs: `results/dev-...`, ignored by git) |
+Settings (`[dblp]` of a mode):
+
+| Setting | Normal | Test |
+|---|---|---|
+| `dataset`, `sample_size` | `full` (`$DBLP_DIR/dblp.jsonl`, database `dblp`) | `sample` of 100,000 documents (database `dblp_sample`) |
+| `steps`, `queries` | `prepare`, `noindex`, `build`, `index`, `cold`; all queries | same |
+| `repetitions`, `warmup` | 10, 1 | 1, 1 |
+| `scan_params`, `scan_repetitions` | 3, 3 | 1, 1 |
+| `write_repetitions`, `write_batch` | 10, 1,000 | 1, 1,000 |
+| `cold_repetitions` | 3 (a restart before each series) | 1 |
+| `compaction` | `true`: compact before measuring the disk | same |
+| `ingest` | `false`: `true` empties the database and loads the whole file again, timed (`ingest` rows) | same |
+| `seed` | 415 | same |
 
 ### Choices that shape the results
 
@@ -488,20 +518,15 @@ Every CouchDB index is a design document of its own. Views are JavaScript
   its parameters after its own restart, `--cold-repetitions` times; the
   `cold` rows are compared with the warm ones (`dblp_cold_warm.png`). YCSB
   (`--cache cold`): load, restart, run, for each workload.
-* **The page cache of the host** keeps the files of a stopped container (it
-  is not freed with the container). Without `--drop-caches`, "cold" means
-  "database caches empty, files possibly still in memory". With it, the
-  runner also empties the page cache (`sync`, then `3` written to
-  `/proc/sys/vm/drop_caches` through `sudo -n tee`) after stopping the
-  database: a cold start from the disk. It needs a sudo rule, checked
-  before the run starts:
-
-  ```bash
-  echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/tee /proc/sys/vm/drop_caches" \
-    | sudo tee /etc/sudoers.d/bench && sudo chmod 440 /etc/sudoers.d/bench
-  ```
-
-  `meta.txt` records which kind of cold start a run used (`drop_caches`).
+* **The page cache** of the kernel the containers run on (the host on
+  Linux, the virtual machine of Docker Desktop on Windows and macOS) keeps
+  the files of a stopped container. Without `drop_caches`, "cold" means
+  "database caches empty, files possibly still in memory". With
+  `[run] drop_caches = true`, the runner also empties that page cache
+  (`sync`, then `3` written to `/proc/sys/vm/drop_caches`, from a privileged
+  container: no sudo needed, on any system) after stopping the database: a
+  cold start from the disk.
+* `meta.txt` records which kind of cold start a run used (`drop_caches`).
 
 ## Disk usage
 
@@ -519,8 +544,8 @@ size right after the build, before compaction.
 
 ## Statistics and charts
 
-`bench.run report [RUN...]` (`make report`; by default the latest YCSB and
-DBLP runs) writes `<run>/report/`:
+`uv run bench report [RUN...]` (by default the latest YCSB and DBLP runs;
+`run` also writes it at the end of each part) writes `<run>/report/`:
 
 * `summary.csv`: for every (database, workload, variant, phase, operation,
   cache, metric), the number of values, **median, p95** (linear
@@ -539,24 +564,51 @@ DBLP runs) writes `<run>/report/`:
   `dblp_indexes.png` (build time and size), `dblp_writes.png` (with the
   index refresh of CouchDB stacked on its writes).
 
-## Quick runs (`--sample`)
+## Modes and progress
 
-`make sample` runs the whole chain on reduced data in a few minutes, into
-`results/dev-...` (ignored by git), and reports it:
+`uv run bench run MODE`:
 
-```bash
-.venv/bin/python -m bench.run load --sample            # random sample of 100,000 documents, loaded and verified
-.venv/bin/python -m bench.run ycsb --sample            # 10,000 records and operations, 1 repetition
-.venv/bin/python -m bench.run dblp --sample            # every step, fewer repetitions
+| Mode | What | Duration (reference machine) |
+|---|---|---|
+| `test` | every step of both parts on reduced data: YCSB 1,000 records and operations, 1 repetition; DBLP on a random sample of 100,000 documents, 1 repetition. Does everything work? Results in `results/dev-...` (ignored by git) | ~10-15 min |
+| `normal` | the complete benchmark, with the settings of `bench/presets/normal.toml` (each setting is described there) | ~9-10 h (YCSB ~3 h, DBLP ~6-7 h) |
+| `custom` | your settings: copy `custom.example.toml` to `custom.toml` (git ignores it) and keep the keys you change; missing keys are those of `normal`. `--config FILE` for another file. Unknown keys or values are refused before anything runs | yours |
+
+Before it starts, `run` shows the plan (databases, settings, resources,
+number of steps) and its **estimated duration and end time**, with a
+warning if the machine is not on AC power or not in the performance
+profile, then asks for confirmation (`--yes` skips it, `--plan` only shows
+it). The estimates come from the durations measured on the reference
+machine (`bench/plan.py`), scaled with the data size.
+
+During the run, the terminal shows, under the output of the steps:
+
+```text
+[31/146] DBLP · CouchDB · build · build/author/view  ━━━━━━━━━━━╸━━━━━━━━  62%  21 min 10 s / ~34 min 05 s
+Total (normal)                                        ━━━━━━━━━╸━━━━━━━━━━━  41%  3 h 52 min elapsed · ~5 h 20 min left · ends ~03:41
 ```
 
-The sample is drawn by `dblp/sample_jsonl.py --size N` (seed 415) into
-`dblp-random-N.jsonl`, with a manifest: unlike `--limit` of the converter,
-it keeps the proportions of the complete file.
+* the current step: its number out of the total, its label, the item in
+  progress (a YCSB phase, a DBLP query and variant, an index build, a
+  compaction...), reported live by the client (YCSB status lines, CouchDB
+  indexer and compaction tasks, executions of each query), and its time
+  against its estimate;
+* the whole run: its progress weighted by the estimated durations, the
+  time elapsed, and the time left, which is the estimate of what remains
+  corrected by the speed observed so far, with the expected end.
+
+When the output is not a terminal (redirected to a file), a progress line
+is printed at each step and every minute instead. `results/progress.json`
+holds the same state: `uv run bench status` shows it from another terminal
+(and says if the run has stopped updating it).
+
+The random sample is drawn by `dblp/sample_jsonl.py --size N` (seed 415)
+into `dblp-random-N.jsonl`, with a manifest: unlike `--limit` of the
+converter, it keeps the proportions of the complete file.
 
 ### Validation on the complete data (2026-09-27, not official)
 
-`bench.run dblp` was run on the 8,777,600 documents with 2 repetitions,
+The runner was run on the 8,777,600 documents with 2 repetitions,
 1 parameter and 1 repetition for the scans, 2 write repetitions
 (`results/dev-dblp-full`, and `results/dev-dblp-full-couchdb` for the
 CouchDB indexes, after the fix of the 60 s wait), in the `performance`
@@ -670,13 +722,11 @@ the location of the scripts, not from the current directory). The scripts
 never copy, move or modify them; the generated files (3.9 GB) are
 written next to them.
 
-**Python environment** (Python 3.12, packages pinned in `requirements.txt`):
-
-```bash
-uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
-# or, if the python3-venv package is installed:
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-```
+**Python.** The scripts of `dblp/` run with the packages of `uv.lock`:
+`uv run bench data` and `uv run bench load` run them in the benchmark
+client; by hand, `docker compose -f docker/docker-compose.yml run --rm
+client python dblp/<script>.py ...` (in the client, where everything is
+set), or `uv run python dblp/<script>.py ...` on the host.
 
 **Configuration**, from environment variables only (no credentials in the
 files of `dblp/`):
@@ -692,48 +742,37 @@ files of `dblp/`):
 | `MONGO_IMAGE` | `mongo:7.0` | image providing `mongosh`, `mongoimport`, `mongoexport` |
 | `MONGO_TOOLS` | — | `local`: run the MongoDB tools directly (set in the benchmark client) |
 
-In the benchmark client, all of them are set by `docker-compose.yml`: the
-scripts run there as they are, e.g. `docker compose -f docker/docker-compose.yml
-run --rm client python dblp/verify_load.py`.
-
-The credential variables have the names used in `docker/docker-compose.yml`,
-so that a future `.env` file can serve both. Until then, they can be taken
-from the running containers, without writing them anywhere:
-
-```bash
-set -a; eval "$(docker inspect benchmark-mongodb benchmark-couchdb \
-  --format '{{range .Config.Env}}{{println .}}{{end}}' \
-  | grep -E '^(MONGO_INITDB_ROOT_USERNAME|MONGO_INITDB_ROOT_PASSWORD|COUCHDB_USER|COUCHDB_PASSWORD)=')"; set +a
-```
+In the benchmark client, all of them are set by `docker-compose.yml` (the
+credentials come from `docker/.env`), so the scripts run there as they are.
 
 ## Running the pipeline
 
 ```bash
-.venv/bin/python dblp/dblp_to_jsonl.py      # dblp.xml → dblp.jsonl + manifest (~8 min)
-scripts/setup.sh --skip-build               # start the databases
-.venv/bin/python dblp/load_mongodb.py       # → MongoDB dblp.publications
-.venv/bin/python dblp/load_couchdb.py       # → CouchDB dblp (n=1, q=2)
-.venv/bin/python dblp/verify_load.py        # counts + 1,000 documents compared
+uv run bench data      # dblp.xml → dblp.jsonl + manifest (~8 min), in the client
+uv run bench load      # → MongoDB dblp.publications and CouchDB dblp (n=1, q=2),
+                       #   only where missing, then verify_load.py
+uv run bench load --sample 200000   # a random sample, in the databases dblp_sample
 ```
 
-Every script has a `--help`. To check the whole chain in a minute first, on
-the first 100,000 publications and in separate databases:
+The scripts can also be run one by one (every script has a `--help`), in
+the client:
 
 ```bash
-.venv/bin/python dblp/dblp_to_jsonl.py --limit 100000     # → dblp-sample-100000.jsonl
-.venv/bin/python dblp/load_mongodb.py --jsonl ../dblp-sample-100000.jsonl --database dblp_sample
-.venv/bin/python dblp/load_couchdb.py --jsonl ../dblp-sample-100000.jsonl --database dblp_sample
-.venv/bin/python dblp/verify_load.py  --jsonl ../dblp-sample-100000.jsonl \
-    --mongo-database dblp_sample --couchdb-database dblp_sample
+docker compose -f docker/docker-compose.yml run --rm client python dblp/dblp_to_jsonl.py
+docker compose -f docker/docker-compose.yml run --rm client python dblp/load_mongodb.py
+docker compose -f docker/docker-compose.yml run --rm client python dblp/load_couchdb.py
+docker compose -f docker/docker-compose.yml run --rm client python dblp/verify_load.py
 ```
 
-The first publications of `dblp.xml` are not a representative sample (they
-are mostly encyclopedia entries and data sets): `--limit` checks that the
-pipeline works, it does not produce a benchmark sample.
+`dblp_to_jsonl.py --limit N` converts only the first N publications: they
+are not a representative sample (mostly encyclopedia entries and data
+sets), it only checks that the conversion works. `dblp/sample_jsonl.py
+--size N` draws a random one (what `--sample` uses).
 
 No script deletes data unless asked: `load_mongodb.py` refuses a non-empty
 collection without `--drop`, `load_couchdb.py` an existing database without
-`--recreate`, and the converter an existing output without `--force`.
+`--recreate`, the converter an existing output without `--force`, and
+`bench load` a database holding other documents without `--force`.
 
 ## Document schema
 
@@ -917,7 +956,8 @@ What the results do and do not show:
 
 # Tests
 
-With the databases running (`scripts/setup.sh`), from `YCSB-0.17.0/`:
+The tests of the YCSB bindings need Java and Maven on the host (Linux), with
+the databases running (`uv run bench setup`), from `YCSB-0.17.0/`:
 
 ```bash
 mvn test -pl site.ycsb:mongodb-binding,site.ycsb:couchdb-binding -am
@@ -931,7 +971,7 @@ small hand-written XML file, `dblp/tests/data/mini.xml`, with its own DTD,
 and on small JSON Lines files written by the tests):
 
 ```bash
-make test            # or: .venv/bin/pytest bench/tests dblp/tests
+uv run bench test
 ```
 
 ---
@@ -958,4 +998,9 @@ make test            # or: .venv/bin/pytest bench/tests dblp/tests
 | MongoDB container restarting in a loop | MongoDB 8 on a recent kernel, see Configuration |
 | `docker compose up` does not become healthy | `docker compose -f docker/docker-compose.yml logs` |
 | CouchDB container exits at once, code 1, no log | a file mounted read-only under `/opt/couchdb`, see [Infrastructure](#infrastructure) |
-| `set it in docker/.env` when starting the stack | `docker/.env` is missing: `cp docker/.env.example docker/.env` and set the credentials |
+| `set it in docker/.env` when starting the stack | `docker/.env` is missing: `uv run bench setup` creates it |
+| `Docker does not answer` | Docker is not installed or not started (Docker Desktop on Windows/macOS) |
+| `the image benchmark-client:1 is missing`, `YCSB is not built` | `uv run bench setup` |
+| A container does not start: `cpuset ... invalid` | the CPU sets of `docker/.env` do not exist on this machine: remove them, `bench` computes them |
+| `bench status` says the run has probably stopped | the run was interrupted (terminal closed, machine asleep): start it again; `bench load` keeps the loaded data |
+| Scripts fail in the client after a clone on Windows (`\r: command not found`) | line endings: `.gitattributes` keeps LF; clone again, or `git add --renormalize .` |

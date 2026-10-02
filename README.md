@@ -760,33 +760,23 @@ one JavaScript process per shard (`q=2`).
 
 # Running YCSB by hand
 
-Always **load** before **run**, on an empty database: a run on an empty
-database mostly returns `NOT_FOUND`, and a second load fails on duplicate
-keys. To empty the benchmark database of one database (`mongodb` or
-`couchdb`; the runner does it before each workload):
+To run one YCSB workload outside a whole run (to try a setting, to debug a
+binding), in the benchmark client, with the database running
+(`docker compose -f docker/docker-compose.yml up -d mongodb`, or `couchdb`):
 
 ```bash
-docker compose -f docker/docker-compose.yml run --rm client python -c "from bench.ycsb import reset_database; reset_database('mongodb')"
+docker compose -f docker/docker-compose.yml run --rm client python -m bench.ycsb --database mongodb --run-dir results/dev-try --repetition 1 --workloads workloada --records 1000 --operations 1000
 ```
 
-Linux / macOS, from `YCSB-0.17.0/`:
-
-```bash
-./bin/ycsb.sh load mongodb -P workloads/workloada -P ../conf/mongodb.properties -p recordcount=1000
-./bin/ycsb.sh run  mongodb -P workloads/workloada -P ../conf/mongodb.properties -p operationcount=1000
-
-./bin/ycsb.sh load couchdb -P workloads/workloada -P ../conf/couchdb.properties -p recordcount=1000
-./bin/ycsb.sh run  couchdb -P workloads/workloada -P ../conf/couchdb.properties -p operationcount=1000
-```
-
-Windows PowerShell, from `YCSB-0.17.0\`:
-
-```powershell
-.\bin\ycsb.bat load mongodb -P workloads\workloada -P ..\conf\mongodb.properties -p recordcount=1000
-.\bin\ycsb.bat run  mongodb -P workloads\workloada -P ..\conf\mongodb.properties -p operationcount=1000
-```
-
-Add `-p exportfile=<file>` to save the results (they are only printed otherwise).
+As in a run, the benchmark database is emptied, loaded, then the workload
+runs: the YCSB output and exports go to
+`results/dev-try/ycsb/workloada/mongodb/` (`load-1.log`, `run-1.json`...),
+the measurements to `results/dev-try/results.csv` (`dev-` directories are
+ignored by git). `--phases load` or `--phases run` runs one phase only (a
+run needs a loaded database, or most reads return `NOT_FOUND`). The other
+options: `python -m bench.ycsb --help`. For several workloads, databases or
+repetitions, a custom run is simpler (`uv run bench run custom`, see
+[Modes and progress](#modes-and-progress)).
 
 ---
 
@@ -1163,8 +1153,7 @@ uv run bench test        # unit tests (pytest)
 
 | Symptom | Cause |
 |---|---|
-| `[READ], Return=NOT_FOUND` for every operation | the database was not loaded: run `load` before `run` |
-| `[INSERT-FAILED]` on a load | the database was already loaded: empty it first, see [Running YCSB by hand](#running-ycsb-by-hand) |
+| `[READ], Return=NOT_FOUND` for every operation | the database was not loaded: `--phases run` without a `--phases load` before, see [Running YCSB by hand](#running-ycsb-by-hand) |
 | MongoDB container restarting in a loop | MongoDB 8 on a recent kernel, see Configuration |
 | `docker compose up` does not become healthy | `docker compose -f docker/docker-compose.yml logs` |
 | CouchDB container exits at once, code 1, no log | a file mounted read-only under `/opt/couchdb`, see [Infrastructure](#infrastructure) |

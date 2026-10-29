@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!DOCTYPE dblp SYSTEM "mini.dtd">
+<!-- Hand-written test file for dblp/tests. It is encoded in ISO-8859-1 like
+     dblp.xml: "René" below is written with a raw ISO-8859-1 byte, the other
+     accented letters with the entities of mini.dtd. -->
+<dblp>
+<article mdate="2023-08-28" key="journals/test/Muller23" publtype="informal withdrawn">
+<author orcid="0000-0002-0000-0001">J&uuml;rgen M&uuml;ller</author>
+<author>Ad&atilde;o Silva</author>
+<author>René Dupont</author>
+<title>H<sub>2</sub>O and <i>x<sup>2</sup> growth</i> in &reg; systems.</title>
+<pages>1-10</pages>
+<year>2023</year>
+<volume>9</volume>
+<journal>Test J.</journal>
+<number>3</number>
+<ee type="oa">https://doi.org/10.1000/1</ee>
+<ee>https://example.org/1</ee>
+<url>db/journals/test/test9.html#Muller23</url>
+</article>
+<www mdate="2020-01-01" key="homepages/00/0001">
+<author>J&uuml;rgen M&uuml;ller</author>
+<title>Home Page</title>
+<url>https://example.org/~mueller</url>
+</www>
+<inproceedings mdate="1999-12-31" key="conf/test/Single99">
+<author>Solo Author</author>
+<title>  Leading and trailing spaces  </title>
+<pages>213-216</pages>
+<cdrom>TEST1999/P1.pdf</cdrom>
+<year>1999</year>
+<booktitle>TEST</booktitle>
+<crossref>conf/test/1999</crossref>
+<ee>https://doi.org/10.1000/2</ee>
+<cite>journals/test/Muller23</cite>
+<cite>...</cite>
+</inproceedings>
+<phdthesis mdate="2024-03-15" key="phd/test/Stra24">
+<author>Anna Stra&szlig;er</author>
+<title>Eine Arbeit &uuml;ber Datenbanken</title>
+<series href="db/series/test/index.html">Test-Reihe</series>
+<publisher>Springer</publisher>
+<school>ULB, Belgium</school>
+<school>KIT, Germany</school>
+<year>2024</year>
+<isbn type="print">3-540-00000-0</isbn>
+<note type="source">a note</note>
+</phdthesis>
+<data mdate="2025-01-01" key="data/test/Set25" publtype="version">
+<author>Data Maker</author>
+<title>A data set</title>
+<stream>streams/test</stream>
+<rel type="isversionof" uri="https://example.org/set" sort="1" label="v1"></rel>
+<ee>https://example.org/set/v1</ee>
+</data>
+<book mdate="2021-07-17" key="books/test/Twice21" cdate="2021-01-01">
+<author>Book Writer</author>
+<title>Two page ranges</title>
+<pages>I-XX, 1-636</pages>
+<publisher>International Thomson</publisher>
+<pages>1-576</pages>
+<year>2021</year>
+</book>
+<proceedings mdate="2021-01-12" key="conf/test/2017">
+<editor>First Editor</editor>
+<editor orcid="0000-0003-0000-0002">Second Editor</editor>
+<title>Proceedings of TEST 2017</title>
+<publisher>Gesellschaft f&uuml;r Informatik, Bonn</publisher>
+<publisher>GI</publisher>
+<year>2017</year>
+</proceedings>
+<www mdate="2020-01-01" key="homepages/00/0002">
+<author>Someone Else</author>
+<title>Home Page</title>
+</www>
+<incollection mdate="2017-07-12" key="reference/test/X14" publtype="encyclopedia">
+<title>Curvedness.</title>
+<pages>159</pages>
+<year>2014</year>
+<booktitle>A Reference Guide</booktitle>
+</incollection><mastersthesis mdate="2019-05-05" key="ms/test/Minimal19">
+<author>Master Student</author>
+<title>Minimal</title>
+<year>2019</year>
+<school>ULB</school>
+</mastersthesis>
+</dblp>

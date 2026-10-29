@@ -17,7 +17,6 @@
 package site.ycsb.db;
 
 import static org.hamcrest.CoreMatchers.is;
-import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThat;
@@ -29,11 +28,15 @@ import site.ycsb.ByteIterator;
 import site.ycsb.DB;
 import site.ycsb.Status;
 
-import org.junit.BeforeClass;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
-import java.net.InetAddress;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.Collections;
 import java.util.HashMap;
@@ -43,42 +46,39 @@ import java.util.Set;
 import java.util.Vector;
 
 /**
- * MongoDbClientTest provides runs the basic DB test cases.
+ * Basic DB test cases shared by the MongoDB and CouchDB bindings.
  * <p>
- * The tests will be skipped if MongoDB is not running on port 27017 on the
- * local machine. See the README.md for how to get MongoDB running.
+ * Subclasses provide a client connected to an empty test database. The
+ * connection settings are read from the project's {@code conf/} directory,
+ * and the tests are skipped when the database server is not running
+ * (start it with {@code uv run bench setup}).
  * </p>
  */
 @SuppressWarnings("boxing")
 public abstract class AbstractDBTestCases {
 
-  /** The default port for MongoDB. */
-  private static final int MONGODB_DEFAULT_PORT = 27017;
+  /** Name of the database used by the tests, never the benchmark one. */
+  protected static final String TEST_DATABASE = "ycsb_test";
+
+  private DB client;
 
   /**
-   * Verifies the mongod process (or some process) is running on port 27017, if
-   * not the tests are skipped.
+   * Creates a client connected to an empty test database.
+   *
+   * @return an initialized client
+   * @throws Exception if the database cannot be reset or reached
    */
-  @BeforeClass
-  public static void setUpBeforeClass() {
-    // Test if we can connect.
-    Socket socket = null;
-    try {
-      // Connect
-      socket = new Socket(InetAddress.getLocalHost(), MONGODB_DEFAULT_PORT);
-      assertThat("Socket is not bound.", socket.getLocalPort(), not(-1));
-    } catch (IOException connectFailed) {
-      assumeNoException("MongoDB is not running. Skipping tests.",
-          connectFailed);
-    } finally {
-      if (socket != null) {
-        try {
-          socket.close();
-        } catch (IOException ignore) {
-          // Ignore.
-        }
-      }
-      socket = null;
+  protected abstract DB createDB() throws Exception;
+
+  @Before
+  public void setUp() throws Exception {
+    client = createDB();
+  }
+
+  @After
+  public void tearDown() throws Exception {
+    if (client != null) {
+      client.cleanup();
     }
   }
 
@@ -193,66 +193,15 @@ public abstract class AbstractDBTestCases {
   }
 
   /**
-   * Test method for {@link DB#insert}, {@link DB#read}, and {@link DB#update} .
+   * Test method for {@link DB#update} on a missing record.
    */
   @Test
-  public void testInsertReadUpdateWithUpsert() {
-    Properties props = new Properties();
-    props.setProperty("mongodb.upsert", "true");
-    DB client = getDB(props);
-
-    final String table = getClass().getSimpleName();
-    final String id = "updateWithUpsert";
-
-    HashMap<String, ByteIterator> inserted =
-        new HashMap<String, ByteIterator>();
-    inserted.put("a", new ByteArrayByteIterator(new byte[] { 1, 2, 3, 4 }));
-    Status result = client.insert(table, id, inserted);
-    assertThat("Insert did not return success (0).", result, is(Status.OK));
-
-    HashMap<String, ByteIterator> read = new HashMap<String, ByteIterator>();
-    Set<String> keys = Collections.singleton("a");
-    result = client.read(table, id, keys, read);
-    assertThat("Read did not return success (0).", result, is(Status.OK));
-    for (String key : keys) {
-      ByteIterator iter = read.get(key);
-
-      assertThat("Did not read the inserted field: " + key, iter,
-          notNullValue());
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 1)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 2)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 3)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 4)));
-      assertFalse(iter.hasNext());
-    }
-
+  public void testUpdateMissingRecord() {
     HashMap<String, ByteIterator> updated = new HashMap<String, ByteIterator>();
-    updated.put("a", new ByteArrayByteIterator(new byte[] { 5, 6, 7, 8 }));
-    result = client.update(table, id, updated);
-    assertThat("Update did not return success (0).", result, is(Status.OK));
-
-    read.clear();
-    result = client.read(table, id, null, read);
-    assertThat("Read, after update, did not return success (0).", result, is(Status.OK));
-    for (String key : keys) {
-      ByteIterator iter = read.get(key);
-
-      assertThat("Did not read the inserted field: " + key, iter,
-          notNullValue());
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 5)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 6)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 7)));
-      assertTrue(iter.hasNext());
-      assertThat(iter.nextByte(), is(Byte.valueOf((byte) 8)));
-      assertFalse(iter.hasNext());
-    }
+    updated.put("a", new ByteArrayByteIterator(new byte[] { 1 }));
+    Status result = getDB().update(getClass().getSimpleName(), "missing", updated);
+    assertThat("Update of a missing record did not return not found (1).",
+        result, is(Status.NOT_FOUND));
   }
 
   /**
@@ -306,25 +255,56 @@ public abstract class AbstractDBTestCases {
 
   /**
    * Gets the test DB.
-   * 
+   *
    * @return The test DB.
    */
   protected DB getDB() {
-    return getDB(new Properties());
+    return client;
   }
 
   /**
-   * Gets the test DB.
-   * 
-   * @param props 
-   *    Properties to pass to the client.
-   * @return The test DB.
+   * Skips the tests if nothing listens on the given address.
+   *
+   * @param name
+   *          The database name, for the skip message.
+   * @param host
+   *          The database host.
+   * @param port
+   *          The database port.
    */
-  protected abstract DB getDB(Properties props);
+  protected static void assumeServerIsRunning(String name, String host, int port) {
+    try (Socket socket = new Socket()) {
+      socket.connect(new InetSocketAddress(host, port), 1000);
+    } catch (IOException connectFailed) {
+      assumeNoException(name + " is not running on " + host + ":" + port
+          + ". Skipping tests.", connectFailed);
+    }
+  }
+
+  /**
+   * Loads a connection file of the project's {@code conf/} directory.
+   *
+   * @param fileName
+   *          The file name, e.g. {@code mongodb.properties}.
+   * @return The properties, empty if the file does not exist.
+   * @throws IOException
+   *           If the file cannot be read.
+   */
+  protected static Properties loadConfig(String fileName) throws IOException {
+    Properties properties = new Properties();
+    // Maven runs the tests from the module directory: YCSB-0.17.0/<module>.
+    File file = new File("../../conf", fileName);
+    if (file.isFile()) {
+      try (InputStream in = new FileInputStream(file)) {
+        properties.load(in);
+      }
+    }
+    return properties;
+  }
 
   /**
    * Creates a zero padded integer.
-   * 
+   *
    * @param i
    *          The integer to padd.
    * @return The padded integer.

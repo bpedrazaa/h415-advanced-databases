@@ -1,0 +1,30 @@
+# Mode "custom": copy this file to custom.toml (or any name), keep the keys
+# you want to change, then:
+#
+#   uv run bench run custom                 (reads custom.toml)
+#   uv run bench run custom --config my.toml
+#
+# Missing keys take the values of the normal mode (bench/presets/normal.toml,
+# where every key is described). The estimated duration is shown before the
+# run starts.
+
+[run]
+parts = ["ycsb", "dblp"]
+# databases = ["mongodb", "couchdb"]
+# drop_caches = true
+
+[ycsb]
+# workloads = ["workloada", "workloadc", "workloade"]
+# records = 50000
+# operations = 50000
+repetitions = 3
+# cache = "both"
+
+[dblp]
+# dataset = "sample"
+# sample_size = 1000000
+# queries = ["author_search", "per_year"]
+repetitions = 10
+scan_params = 1
+scan_repetitions = 3
+# cold_repetitions = 3

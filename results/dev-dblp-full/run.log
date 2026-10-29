@@ -1,0 +1,63 @@
+[17:45:39] DBLP run: /home/artur/Documents2/Matser1/Advanced Database/advanced-databases/results/dev-dblp-full
+openjdk version "21.0.12.1" 2026-08-18 LTS
+OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+[17:45:40] Computing the parameters and expected results from dblp.jsonl (two passes over 8,777,600 documents)...
+[17:47:46] Parameters: {'point_read': 100, 'author_search': 20, 'coauthors': 20, 'year_type_filter': 20, 'per_year': 1, 'top_venues': 1, 'top_authors': 1, 'write_templates': 1000}
+[17:47:47] Starting mongodb alone
+[17:47:47] Stopping couchdb...
+[17:47:47] Starting mongodb...
+[17:47:47] Only mongodb is running.
+[17:47:54] prepare: 8,777,600 documents, no secondary index
+[17:47:54] noindex: checking the results of 7 (query, variant) against the expected ones (also the first warm-up)...
+[17:49:57] noindex: every result matches
+[17:49:57] noindex: point_read/primary: 2 x 100 executions in 0.1 s
+[17:50:04] noindex: author_search/noindex: 1 x 1 executions in 6.2 s
+[17:50:09] noindex: year_type_filter/noindex: 1 x 1 executions in 5.5 s
+[17:50:19] noindex: per_year/noindex: 1 x 1 executions in 9.5 s
+[17:50:31] noindex: top_venues/noindex: 1 x 1 executions in 12.4 s
+[17:51:44] noindex: top_authors/noindex: 1 x 1 executions in 73.3 s
+[17:51:51] noindex: coauthors/noindex: 1 x 1 executions in 6.7 s
+[17:51:51] noindex: writes: 2 x (insert, update, delete) of 1000 documents
+[17:52:42] build: author (author_1): 51.2 s, 320.0 MB
+[17:53:00] build: type_year (type_1_year_1): 17.8 s, 49.4 MB
+[17:53:16] build: year (year_1): 15.9 s, 48.6 MB
+[17:53:16] index: checking the results of 6 (query, variant) against the expected ones (also the first warm-up)...
+[17:54:52] index: every result matches
+[17:54:52] index: author_search/index: 2 x 20 executions in 0.0 s
+[17:54:53] index: year_type_filter/index: 2 x 20 executions in 1.0 s
+[17:55:13] index: per_year/index: 2 x 1 executions in 19.9 s
+[17:55:38] index: top_venues/index: 2 x 1 executions in 25.3 s
+[17:58:05] index: top_authors/index: 2 x 1 executions in 147.0 s
+[17:58:05] index: coauthors/index: 2 x 20 executions in 0.1 s
+[17:58:06] index: writes: 2 x (insert, update, delete) of 1000 documents
+[17:58:06] Starting couchdb alone
+[17:58:06] Stopping mongodb...
+[17:58:07] Starting couchdb...
+[17:58:13] Only couchdb is running.
+[17:58:13] prepare: 8,777,600 documents, no secondary index
+[17:58:13] noindex: checking the results of 4 (query, variant) against the expected ones (also the first warm-up)...
+[18:11:19] noindex: every result matches
+[18:11:19] noindex: point_read/primary: 2 x 100 executions in 0.3 s
+[18:15:49] noindex: author_search/noindex: 1 x 1 executions in 270.3 s
+[18:20:11] noindex: year_type_filter/noindex: 1 x 1 executions in 261.6 s
+[18:24:39] noindex: coauthors/noindex: 1 x 1 executions in 268.0 s
+[18:24:40] noindex: writes: 2 x (insert, update, delete) of 1000 documents
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/bench/bench/dblp_workload.py", line 300, in <module>
+    main()
+  File "/bench/bench/dblp_workload.py", line 294, in main
+    Workload(args).run()
+  File "/bench/bench/dblp_workload.py", line 185, in run
+    self.build()
+  File "/bench/bench/dblp_workload.py", line 154, in build
+    for name, implementation, seconds, size in indexes.build(self.target):
+  File "/bench/bench/dblp_indexes.py", line 135, in couch_build
+    couch_wait(target, name, name)
+  File "/bench/bench/dblp_indexes.py", line 111, in couch_wait
+    raise RuntimeError(f"view {ddoc}: HTTP {response.status_code} {response.text[:300]}")
+RuntimeError: view type_year: HTTP 500 {"error":"timeout","reason":"The request could not be processed in a reasonable amount of time."}
+
+

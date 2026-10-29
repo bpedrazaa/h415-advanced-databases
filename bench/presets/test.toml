@@ -1,0 +1,15 @@
+# Mode "test": every step of both parts on reduced data, to check that
+# everything works (about 10-15 minutes). Results go to results/dev-*.
+
+[ycsb]
+records = 1000
+operations = 1000
+repetitions = 1
+
+[dblp]
+dataset = "sample"
+repetitions = 1
+scan_params = 1
+scan_repetitions = 1
+write_repetitions = 1
+cold_repetitions = 1

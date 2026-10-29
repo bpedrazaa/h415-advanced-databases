@@ -1,0 +1,5 @@
+# Build context of docker/client/Dockerfile: it only needs the Python lock
+# (the repository is mounted at run time).
+*
+!pyproject.toml
+!uv.lock

@@ -654,8 +654,9 @@ config in the benchmark client with the same parameters, repetitions and
 result checks, and appends its rows to the `results.csv` of that DBLP run.
 One point of the scaling series therefore keeps the three databases together,
 and `analysis/scaling.py` plots them in the same panels. `bench run` is
-unchanged: it still measures MongoDB and CouchDB only, and YCSB has no
-PostgreSQL binding.
+unchanged: it still measures MongoDB and CouchDB only. Upstream YCSB 0.17.0
+does ship a `jdbc` binding and a `postgrenosql` one, but neither is vendored
+here, so part A compares the two document stores.
 
 
 ## Cold and warm cache
@@ -1178,7 +1179,8 @@ uv run bench test        # unit tests (pytest)
 # Changes from upstream YCSB 0.17.0
 
 * Only `core`, `binding-parent`, `distribution`, `mongodb` and `couchdb` are
-  kept; `bin/bindings.properties` and the `distribution` module list only them.
+  kept (the `jdbc` and `postgrenosql` bindings are dropped);
+  `bin/bindings.properties` and the `distribution` module list only them.
 * `mongodb/` — rewritten for the MongoDB Java driver 5.x.
 * `couchdb/` — new binding (CouchDB has no binding upstream).
 * `bin/ycsb.sh` — fixed the build check (it reported a successful build as a

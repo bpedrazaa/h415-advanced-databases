@@ -660,6 +660,35 @@ unchanged: it still measures MongoDB and CouchDB only. Upstream YCSB 0.17.0
 does ship a `jdbc` binding and a `postgrenosql` one, but neither is vendored
 here, so part A compares the two document stores.
 
+## The scaling series
+
+One point per size, both parts, three databases:
+
+| Preset | YCSB records | DBLP documents |
+|---|---:|---:|
+| `bench/presets/sizes/1k.toml` | 1,000 | 1,000 |
+| `bench/presets/sizes/10k.toml` | 10,000 | 10,000 |
+| `bench/presets/sizes/100k.toml` | 100,000 | 100,000 |
+| `bench/presets/sizes/1m.toml` | 1,000,000 | 1,000,000 |
+
+```bash
+make scaling-run        # the four sizes in order, about 12 h
+make scaling            # series.csv, fits.csv, points.csv, scaling.png
+```
+
+One size, for a smoke test:
+
+```bash
+uv run bench run custom --config bench/presets/sizes/1k.toml --yes
+uv run bench postgres --config bench/presets/sizes/1k.toml \
+    --run-dir "$(ls -dt results/*_dblp | head -1)"
+uv run python3 analysis/scaling.py
+```
+
+The sizes must run in order: each point replaces the `dblp_sample` database.
+The analysis reads every run whose `meta.txt` points at a preset of
+`bench/presets/sizes/`, keeps the latest run of each size and part, and
+writes the four files to `results/<stamp>_scaling/`.
 
 ## Cold and warm cache
 

@@ -81,8 +81,8 @@ class Workload:
         """[(query, variant, parameters, repetitions)] of a step."""
         items = []
         for query in self.queries:
-            if query == "point_read" and indexed:
-                continue  # uses the primary index: measured once, without secondary indexes
+            if query == "point_read" and not indexed:
+                continue  # uses the primary index: measured once, in the indexed step
             for variant in self.target.variants(query, indexed):
                 parameters = self.params[query]
                 repetitions = self.args.repetitions

@@ -316,7 +316,8 @@ def git_state():
             return None
         return result.stdout.strip() if result.returncode == 0 else None
     commit = git("rev-parse", "--short", "HEAD") or "unknown"
-    status = git("status", "--porcelain")
+    # results/ holds the output of the run itself: it is not a change to the code.
+    status = git("status", "--porcelain", "--", ".", ":(exclude)results")
     return {"git_commit": commit,
             "git_dirty": "unknown" if status is None else ("yes" if status else "no")}
 

@@ -80,30 +80,32 @@ def main(argv=None):
         docker.run(docker.compose("--profile", "postgres", "up", "-d", "--wait",
                                   "--wait-timeout", "120", "postgres"))
 
-        started = time.perf_counter()
-        stream(docker.compose("run", "--rm", "client", "python", "dblp/load_postgres.py",
-                              "--jsonl", client_jsonl, "--database", target,
-                              "--output", f"{client_dir}/load-postgres"), log)
-        line(f"postgres: loaded in {time.perf_counter() - started:,.1f} s", log)
-
-        workload = ["python", "-m", "bench.dblp_workload", "--database", "postgres",
-                    "--target", target, "--params", f"{client_dir}/params.json",
-                    "--run-dir", client_dir,
-                    "--repetitions", str(settings["repetitions"]),
-                    "--warmup", str(settings["warmup"]),
-                    "--scan-params", str(settings["scan_params"]),
-                    "--scan-repetitions", str(settings["scan_repetitions"]),
-                    "--write-repetitions", str(settings["write_repetitions"]),
-                    *(["--queries", ",".join(settings["queries"])] if settings["queries"] else []),
-                    *([] if settings["compaction"] else ["--no-compact"])]
-        for step in steps:
+        try:
             started = time.perf_counter()
-            stream(docker.compose("run", "--rm", "client", *workload, "--steps", step), log)
-            line(f"postgres: {step} in {time.perf_counter() - started:,.1f} s", log)
+            stream(docker.compose("run", "--rm", "client", "python", "dblp/load_postgres.py",
+                                  "--jsonl", client_jsonl, "--database", target,
+                                  "--output", f"{client_dir}/load-postgres"), log)
+            line(f"postgres: loaded in {time.perf_counter() - started:,.1f} s", log)
 
-        line("postgres: stopping the service", log)
-        docker.run(docker.compose("stop", "postgres"))
-        line("postgres: done", log)
+            workload = ["python", "-m", "bench.dblp_workload", "--database", "postgres",
+                        "--target", target, "--params", f"{client_dir}/params.json",
+                        "--run-dir", client_dir,
+                        "--repetitions", str(settings["repetitions"]),
+                        "--warmup", str(settings["warmup"]),
+                        "--scan-params", str(settings["scan_params"]),
+                        "--scan-repetitions", str(settings["scan_repetitions"]),
+                        "--write-repetitions", str(settings["write_repetitions"]),
+                        *(["--queries", ",".join(settings["queries"])]
+                          if settings["queries"] else []),
+                        *([] if settings["compaction"] else ["--no-compact"])]
+            for step in steps:
+                started = time.perf_counter()
+                stream(docker.compose("run", "--rm", "client", *workload, "--steps", step), log)
+                line(f"postgres: {step} in {time.perf_counter() - started:,.1f} s", log)
+        finally:
+            line("postgres: stopping the service", log)
+            docker.run(docker.compose("stop", "postgres"))
+            line("postgres: done", log)
     return 0
 
 

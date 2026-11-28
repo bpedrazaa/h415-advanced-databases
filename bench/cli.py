@@ -29,6 +29,7 @@ import datetime
 import gzip
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -62,7 +63,10 @@ def credentials_from_conf():
     user, password = re.match(r"mongodb://([^:]+):([^@]+)@", mongo).groups()
     couch = read_properties(CONF_DIR / "couchdb.properties")
     return {"MONGO_INITDB_ROOT_USERNAME": user, "MONGO_INITDB_ROOT_PASSWORD": password,
-            "COUCHDB_USER": couch["couchdb.username"], "COUCHDB_PASSWORD": couch["couchdb.password"]}
+            "COUCHDB_USER": couch["couchdb.username"], "COUCHDB_PASSWORD": couch["couchdb.password"],
+            # The PostgreSQL baseline is started on demand: its credentials are
+            # generated with the others.
+            "POSTGRES_USER": "dblp", "POSTGRES_PASSWORD": secrets.token_hex(16)}
 
 
 def ensure_env_file():

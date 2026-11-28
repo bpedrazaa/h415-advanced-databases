@@ -25,10 +25,11 @@ custom-run:
 
 # The points are sequential: each one replaces the DBLP sample database.
 scaling-run:
-	uv run bench run custom --config bench/presets/sizes/1k.toml --yes
-	uv run bench run custom --config bench/presets/sizes/10k.toml --yes
-	uv run bench run custom --config bench/presets/sizes/100k.toml --yes
-	uv run bench run custom --config bench/presets/sizes/1m.toml --yes
+	@for size in 1k 10k 100k 1m; do \
+		uv run bench run custom --config bench/presets/sizes/$$size.toml --yes && \
+		uv run bench postgres --config bench/presets/sizes/$$size.toml \
+			--run-dir "$$(ls -dt results/*_dblp | head -1)"; \
+	done
 
 scaling:
 	uv run python3 analysis/scaling.py

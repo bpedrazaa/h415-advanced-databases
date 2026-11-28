@@ -33,7 +33,7 @@ LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL"}
 COLORS = {"mongodb": "#2a78d6", "couchdb": "#eb6834", "postgres": "#2f9e44"}
 COLUMNS = ("series", "part", "database", "size", "n", "variant", "median", "unit")
 FIT_COLUMNS = ("series", "part", "database", "fit", "n", "slope", "r2",
-               "first_size", "last_size", "growth_per_doubling")
+               "first_size", "last_size", "growth_per_doubling", "missing_sizes")
 POINT_COLUMNS = ("size", "ycsb_run", "dblp_run", "ycsb_commit", "dblp_commit", "cpu",
                  "cpu_count", "power_ac", "power_profile", "cpu_governor",
                  "measurement_conditions")
@@ -266,12 +266,15 @@ def fit_rows(points, values):
         for db in DATABASES:
             plotted = [(point.size, values[(series.key, db, point.size)][0]["median"])
                        for point in points if (series.key, db, point.size) in values]
+            missing = sorted({point.size for point in points}
+                             - {size for size, _ in plotted})
             for name, (slope, r2, n) in fits_of(plotted).items():
                 rows.append({"series": series.key, "part": series.part, "database": db,
                              "fit": name, "n": n, "slope": f"{slope:.3f}",
                              "r2": f"{r2:.3f}", "first_size": plotted[0][0],
                              "last_size": plotted[-1][0],
-                             "growth_per_doubling": f"{2 ** slope:.3f}"})
+                             "growth_per_doubling": f"{2 ** slope:.3f}",
+                             "missing_sizes": " ".join(str(size) for size in missing)})
     return rows
 
 
@@ -406,6 +409,12 @@ def main():
                 found = measure(point, db, series)
                 if found:
                     values[(series.key, db, point.size)] = found
+
+    for db in DATABASES:
+        sizes = {size for (_, database, size) in values if database == db}
+        absent = [point.size for point in points if point.size not in sizes] if sizes else []
+        if absent:
+            print(f"warning: {db} has no rows at " + ", ".join(f"{size:,}" for size in absent))
 
     args.out.mkdir(parents=True, exist_ok=True)
     write_csv(args.out / "series.csv", COLUMNS, series_rows(points, values))

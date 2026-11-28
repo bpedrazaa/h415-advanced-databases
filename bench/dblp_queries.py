@@ -357,10 +357,13 @@ class Postgres:
         "per_year": ("SELECT year, count(*) FROM {table} WHERE year IS NOT NULL "
                      "GROUP BY year", ()),
         "top_venues": ("SELECT venue, count(*) FROM {table} WHERE venue IS NOT NULL "
-                       "GROUP BY venue ORDER BY count(*) DESC, venue ASC LIMIT 20", ()),
-        "top_authors": ("SELECT a, count(*) FROM {table}, "
-                        "jsonb_array_elements_text(doc->'author') AS a "
-                        "GROUP BY a ORDER BY count(*) DESC, a ASC LIMIT 20", ()),
+                       "GROUP BY venue ORDER BY count(*) DESC, venue COLLATE \"C\" ASC LIMIT 20",
+                       ()),
+        # DISTINCT: an author listed twice in one publication counts once, like
+        # the expected results and the MongoDB and CouchDB definitions.
+        "top_authors": ("SELECT a, count(*) FROM (SELECT DISTINCT p.id, a FROM {table} p, "
+                        "jsonb_array_elements_text(p.doc->'author') AS a) s "
+                        "GROUP BY a ORDER BY count(*) DESC, a COLLATE \"C\" ASC LIMIT 20", ()),
         # DISTINCT: an author listed twice in one publication counts once.
         "coauthors": ("SELECT a, count(*) FROM (SELECT DISTINCT p.id, a FROM {table} p, "
                       "jsonb_array_elements_text(p.doc->'author') AS a "

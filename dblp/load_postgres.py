@@ -14,6 +14,7 @@ Results: results/dblp/<date>_load-postgres/ (meta.txt, load.json).
 
 import argparse
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -40,7 +41,7 @@ INSERT = """
     FROM staging
 """
 COUNT = "SELECT count(*) FROM {table}"
-BYTES = "SELECT pg_relation_size('{table}'), pg_indexes_size('{table}')"
+BYTES = "SELECT pg_total_relation_size('{table}'), pg_indexes_size('{table}')"
 
 
 def connection(database):
@@ -80,6 +81,8 @@ def main(argv=None):
         conn.execute(SCHEMA.format(table=args.table))
         version = conn.execute("SHOW server_version").fetchone()[0]
 
+    if args.output and args.output.exists():
+        shutil.rmtree(args.output)
     output = common.new_results_dir("load-postgres", args.output)
     common.write_meta(output / "meta.txt", {
         "date": common.now_iso(),

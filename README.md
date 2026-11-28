@@ -639,7 +639,9 @@ The loader COPYs the JSON Lines file into a temporary table and inserts it in
 one statement, so the columns and the jsonb document are built server-side.
 Four indexes, each built alone and timed like the others: GIN on the author
 array (author search, co-authors), and B-trees on `(type, year)`, `year` and
-`venue` (filters, groupings, top venues). The queries are in
+`venue`, which the planner may use for the filters and the groupings (at the
+small sizes a full-table aggregate is cheaper than the B-tree, which is
+expected). The queries are in
 `bench/dblp_queries.py`; the writes insert, update and delete batches of
 documents like the other two.
 

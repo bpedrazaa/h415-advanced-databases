@@ -619,6 +619,45 @@ Settings (`[dblp]` of a mode):
   keep-alive HTTP: each database through its usual Python client, both in
   the same container.
 
+## PostgreSQL baseline
+
+The relational comparison of part B: the same 7 queries on PostgreSQL 17,
+over a hybrid schema that keeps the document and the columns the queries
+filter on.
+
+```sql
+CREATE TABLE publications (
+    id    text primary key,
+    type  text,
+    year  int,
+    venue text,
+    doc   jsonb not null
+);
+```
+
+The loader COPYs the JSON Lines file into a temporary table and inserts it in
+one statement, so the columns and the jsonb document are built server-side.
+Four indexes, each built alone and timed like the others: GIN on the author
+array (author search, co-authors), and B-trees on `(type, year)`, `year` and
+`venue` (filters, groupings, top venues). The queries are in
+`bench/dblp_queries.py`; the writes insert, update and delete batches of
+documents like the other two.
+
+```bash
+uv run bench postgres --config bench/presets/sizes/1k.toml --run-dir results/<stamp>_dblp
+```
+
+The command starts the `postgres` service (its own compose profile: a plain
+`up` never starts it), stops MongoDB and CouchDB first (the three share
+their CPUs), loads the sample into `dblp_sample`, runs the steps of the
+config in the benchmark client with the same parameters, repetitions and
+result checks, and appends its rows to the `results.csv` of that DBLP run.
+One point of the scaling series therefore keeps the three databases together,
+and `analysis/scaling.py` plots them in the same panels. `bench run` is
+unchanged: it still measures MongoDB and CouchDB only, and YCSB has no
+PostgreSQL binding.
+
+
 ## Cold and warm cache
 
 * **Warm** (all the measurements above): each series runs after a warm-up,

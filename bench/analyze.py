@@ -554,7 +554,10 @@ class Analysis:
 
 
 def analyse(run, charts=True):
-    rows = {part: read_results(run.dirs[part] / RESULTS_NAME) for part in run.parts}
+    # The report compares MongoDB and CouchDB; the PostgreSQL rows of the
+    # same run belong to analysis/scaling.py.
+    rows = {part: [row for row in read_results(run.dirs[part] / RESULTS_NAME)
+                   if row["database"] in report.DATABASES] for part in run.parts}
     summaries = {part: report.summarize(rows[part]) for part in run.parts}
     comparisons = []
     if "ycsb" in rows:

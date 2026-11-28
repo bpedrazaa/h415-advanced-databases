@@ -1,0 +1,21 @@
+# 100K point: YCSB 100,000 records and a 100,000-document DBLP sample.
+# records and sample_size must stay equal; the analysis reads both from meta.txt.
+
+[run]
+parts = ["ycsb", "dblp"]
+
+[ycsb]
+workloads = ["workloada", "workloadc"]
+records = 100000
+operations = 100000
+repetitions = 3
+cache = "warm"
+
+[dblp]
+dataset = "sample"
+sample_size = 100000
+queries = []
+steps = ["prepare", "build", "index"]
+repetitions = 3
+write_repetitions = 3
+compaction = false

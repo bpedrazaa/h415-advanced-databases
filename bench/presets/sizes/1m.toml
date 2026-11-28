@@ -1,0 +1,22 @@
+# 1M point: YCSB 1,000,000 records and a 1,000,000-document DBLP sample.
+# records and sample_size must stay equal; the analysis reads both from meta.txt.
+# This is the overnight point: the YCSB loads dominate the series.
+
+[run]
+parts = ["ycsb", "dblp"]
+
+[ycsb]
+workloads = ["workloada", "workloadc"]
+records = 1000000
+operations = 100000
+repetitions = 3
+cache = "warm"
+
+[dblp]
+dataset = "sample"
+sample_size = 1000000
+queries = []
+steps = ["prepare", "build", "index"]
+repetitions = 3
+write_repetitions = 3
+compaction = false

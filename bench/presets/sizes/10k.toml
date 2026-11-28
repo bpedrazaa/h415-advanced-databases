@@ -1,0 +1,22 @@
+# 10K point: YCSB 10,000 records and a 10,000-document DBLP sample.
+# records and sample_size must stay equal; the analysis reads both from meta.txt.
+# At 10K, year_type_filter reaches its full 20 parameter sets.
+
+[run]
+parts = ["ycsb", "dblp"]
+
+[ycsb]
+workloads = ["workloada", "workloadc"]
+records = 10000
+operations = 100000
+repetitions = 3
+cache = "warm"
+
+[dblp]
+dataset = "sample"
+sample_size = 10000
+queries = []
+steps = ["prepare", "build", "index"]
+repetitions = 3
+write_repetitions = 3
+compaction = false

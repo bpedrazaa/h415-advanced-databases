@@ -66,6 +66,29 @@ services:
       timeout: 5s
       retries: 12
 
+  postgres:
+    <<: *database
+    # The relational baseline of part B. Not started by a plain "up": it is
+    # not one of the databases of `bench run`.
+    #   docker compose --profile postgres up -d --wait postgres
+    profiles: ["postgres"]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    container_name: benchmark-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in docker/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in docker/.env}
+    # MongoDB gets a 1.5 GB cache of its 4 GB; Postgres gets a comparable one.
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "work_mem=64MB"]
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   client:
     # Runs a benchmark client:
     #   docker compose -f docker/docker-compose.yml run --rm client <command>
@@ -87,6 +110,9 @@ services:
       COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
       COUCHDB_URL: http://couchdb:5984
       MONGO_HOST: mongodb:27017
+      POSTGRES_HOST: postgres:5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       MONGO_TOOLS: local          # mongosh/mongoimport of the image, not docker run
       DBLP_DIR: /dblp
       TZ: ${BENCH_TZ:-UTC}        # local time of the host, set by bench (bench/docker.py)
@@ -106,6 +132,7 @@ services:
 volumes:
   mongodb_data:
   couchdb_data:
+  postgres_data:
   client_maven:
 
 networks:

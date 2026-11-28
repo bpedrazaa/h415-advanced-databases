@@ -197,17 +197,89 @@ def couch_refresh(target):
         couch_wait(target, ddoc, view)
 
 
+# ---------------------------------------------------------------------------
+# PostgreSQL
+#
+# One index per logical index, built alone like the others. The GIN index on
+# the author array answers the containment of the author and coauthors
+# queries; the B-trees answer the filters, the groupings and the top venues.
+
+POSTGRES_INDEXES = {
+    "author": ("authors_gin", "CREATE INDEX {name} ON {table} USING gin ((doc->'author'))"),
+    "type_year": ("type_year_btree", "CREATE INDEX {name} ON {table} (type, year)"),
+    "year": ("year_btree", "CREATE INDEX {name} ON {table} (year)"),
+    "venue": ("venue_btree", "CREATE INDEX {name} ON {table} (venue)"),
+}
+
+
+def postgres_index_names(target):
+    """Logical name -> index name, as declared above."""
+    return {logical: name for logical, (name, _) in POSTGRES_INDEXES.items()}
+
+
+def postgres_drop(target):
+    for name in postgres_index_names(target).values():
+        target.conn.execute(f'DROP INDEX IF EXISTS "{name}"')
+
+
+def postgres_build(target, on_start=None):
+    for logical, (name, statement) in POSTGRES_INDEXES.items():
+        if on_start:
+            on_start(logical, name)
+        started = time.perf_counter()
+        target.conn.execute(statement.format(name=name, table=target.table))
+        elapsed = time.perf_counter() - started
+        size = target.conn.execute("SELECT pg_relation_size(%s)", (name,)).fetchone()[0]
+        yield logical, name, elapsed, size
+
+
+def postgres_secondary(target):
+    rows = target.conn.execute(
+        "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() "
+        "AND tablename = %s AND indexname <> %s",
+        (target.table, f"{target.table}_pkey")).fetchall()
+    return [row[0] for row in rows]
+
+
+def postgres_compact(target, item=None):
+    target.conn.execute(f"VACUUM (FULL, ANALYZE) {target.table}")
+
+
+def postgres_sizes(target):
+    present = set(postgres_secondary(target))
+    rows = [("data", "table", target.conn.execute(
+        "SELECT pg_relation_size(%s)", (target.table,)).fetchone()[0], None)]
+    primary = f"{target.table}_pkey"
+    rows.append(("_id", primary, target.conn.execute(
+        "SELECT pg_relation_size(%s)", (primary,)).fetchone()[0], None))
+    for logical, name in postgres_index_names(target).items():
+        if name in present:
+            rows.append((logical, name, target.conn.execute(
+                "SELECT pg_relation_size(%s)", (name,)).fetchone()[0], None))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Dispatch
+
+
 def drop(target):
+    if target.name == "postgres":
+        return postgres_drop(target)
     (mongo_drop if target.name == "mongodb" else couch_drop)(target)
 
 
 def build(target, on_start=None):
     """on_start(name, implementation) is called before each build."""
+    if target.name == "postgres":
+        return postgres_build(target, on_start)
     return (mongo_build if target.name == "mongodb" else couch_build)(target, on_start)
 
 
 def secondary_indexes(target):
     """Names of the secondary indexes present (should be empty after drop)."""
+    if target.name == "postgres":
+        return postgres_secondary(target)
     if target.name == "mongodb":
         return [name for name in target.collection.index_information() if name != "_id_"]
     return [ddoc for ddoc, _ in couch_design_documents(target)]
@@ -303,7 +375,9 @@ def couch_sizes(target):
 def compact(target, item=None):
     """Compacts data and indexes; returns the seconds it took."""
     started = time.perf_counter()
-    if target.name == "mongodb":
+    if target.name == "postgres":
+        postgres_compact(target, item)
+    elif target.name == "mongodb":
         mongo_compact(target)
     else:
         couch_compact(target, item)
@@ -313,4 +387,6 @@ def compact(target, item=None):
 
 
 def sizes(target):
+    if target.name == "postgres":
+        return postgres_sizes(target)
     return (mongo_sizes if target.name == "mongodb" else couch_sizes)(target)

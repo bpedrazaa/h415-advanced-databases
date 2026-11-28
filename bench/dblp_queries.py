@@ -337,5 +337,74 @@ class CouchDB:
         return f"mango index {index.get('name')} ({index.get('type')})"
 
 
+# ---------------------------------------------------------------------------
+# PostgreSQL
+
+
+class Postgres:
+    """The 7 queries in SQL over the hybrid table: the jsonb document plus the
+    columns the queries filter on (id, type, year, venue)."""
+    name = "postgres"
+
+    DOC_QUERIES = ("point_read", "author_search", "year_type_filter")
+    STATEMENTS = {
+        "point_read": ("SELECT doc FROM {table} WHERE id = %s", ("id",)),
+        "author_search": ("SELECT doc FROM {table} "
+                          "WHERE doc->'author' @> jsonb_build_array(%s::text)", ("author",)),
+        "year_type_filter": ("SELECT doc FROM {table} "
+                             "WHERE type = %s AND year BETWEEN %s AND %s",
+                             ("type", "from", "to")),
+        "per_year": ("SELECT year, count(*) FROM {table} WHERE year IS NOT NULL "
+                     "GROUP BY year", ()),
+        "top_venues": ("SELECT venue, count(*) FROM {table} WHERE venue IS NOT NULL "
+                       "GROUP BY venue ORDER BY count(*) DESC, venue ASC LIMIT 20", ()),
+        "top_authors": ("SELECT a, count(*) FROM {table}, "
+                        "jsonb_array_elements_text(doc->'author') AS a "
+                        "GROUP BY a ORDER BY count(*) DESC, a ASC LIMIT 20", ()),
+        # DISTINCT: an author listed twice in one publication counts once.
+        "coauthors": ("SELECT a, count(*) FROM (SELECT DISTINCT p.id, a FROM {table} p, "
+                      "jsonb_array_elements_text(p.doc->'author') AS a "
+                      "WHERE p.doc->'author' @> jsonb_build_array(%s::text) AND a <> %s) s "
+                      "GROUP BY a", ("author", "author")),
+    }
+
+    def __init__(self, database, table="publications"):
+        import psycopg
+        user, password = common.credentials("POSTGRES_USER", "POSTGRES_PASSWORD")
+        host, _, port = os.environ.get("POSTGRES_HOST", "postgres:5432").partition(":")
+        self.conn = psycopg.connect(host=host, port=int(port or 5432), user=user,
+                                    password=password, dbname=database, autocommit=True)
+        self.table = table
+
+    @staticmethod
+    def variants(query, indexed):
+        if query == "point_read":
+            return ["primary"]
+        return ["index" if indexed else "noindex"]
+
+    def statement(self, query, parameter):
+        sql, keys = self.STATEMENTS[query]
+        return sql.format(table=self.table), tuple(parameter[key] for key in keys)
+
+    def rows(self, sql, parameters=()):
+        with self.conn.cursor() as cursor:
+            cursor.execute(sql, parameters)
+            return cursor.fetchall()
+
+    def run(self, query, variant, parameter):
+        rows = self.rows(*self.statement(query, parameter))
+        if query in self.DOC_QUERIES:
+            return [row[0] for row in rows]
+        if query in ("per_year", "coauthors"):
+            return dict(rows)
+        return [list(row) for row in rows]
+
+    def plan(self, query, variant, parameter):
+        sql, parameters = self.statement(query, parameter)
+        return self.rows(f"EXPLAIN (FORMAT JSON) {sql}", parameters)[0][0]
+
+
 def target(database, name):
+    if database == "postgres":
+        return Postgres(name)
     return MongoDB(name) if database == "mongodb" else CouchDB(name)

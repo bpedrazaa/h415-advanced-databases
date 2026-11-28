@@ -259,6 +259,8 @@ class Workload:
 
 
 def document_count(target):
+    if target.name == "postgres":
+        return target.conn.execute(f"SELECT count(*) FROM {target.table}").fetchone()[0]
     if target.name == "mongodb":
         return target.collection.count_documents({})
     info = target._get("")
@@ -266,6 +268,9 @@ def document_count(target):
 
 
 def remove_leftovers(target):
+    if target.name == "postgres":
+        return target.conn.execute(f"DELETE FROM {target.table} WHERE id LIKE %s",
+                                   (f"{WRITE_PREFIX}%",)).rowcount
     if target.name == "mongodb":
         return target.collection.delete_many({"_id": {"$regex": f"^{WRITE_PREFIX}"}}).deleted_count
     rows = target._get("_all_docs", startkey=json.dumps(WRITE_PREFIX),
@@ -297,6 +302,30 @@ def write_batch(target, documents, refresh=False):
     """Inserts, updates and deletes the documents; yields (operation, seconds),
     and ("<operation>+refresh", seconds) for the index refresh of CouchDB."""
     ids = [d["_id"] for d in documents]
+    if target.name == "postgres":
+        from psycopg.types.json import Jsonb
+        rows = [(d["_id"], d.get("type"), d.get("year"),
+                 d.get("journal") or d.get("booktitle"), Jsonb(d)) for d in documents]
+        started = time.perf_counter()
+        with target.conn.cursor() as cursor:
+            cursor.executemany(f"INSERT INTO {target.table} (id, type, year, venue, doc) "
+                               "VALUES (%s, %s, %s, %s, %s)", rows)
+        yield "insert", time.perf_counter() - started
+        started = time.perf_counter()
+        with target.conn.cursor() as cursor:
+            cursor.execute(f"UPDATE {target.table} SET doc = doc || jsonb_build_object("
+                           "'title', coalesce(doc->>'title', '') || %s) WHERE id = ANY(%s)",
+                           (UPDATED, ids))
+            matched = cursor.rowcount
+        yield "update", time.perf_counter() - started
+        started = time.perf_counter()
+        with target.conn.cursor() as cursor:
+            cursor.execute(f"DELETE FROM {target.table} WHERE id = ANY(%s)", (ids,))
+            deleted = cursor.rowcount
+        yield "delete", time.perf_counter() - started
+        if not (len(rows) == matched == deleted == len(documents)):
+            raise RuntimeError(f"writes: {len(rows)} inserted, {matched} updated, {deleted} deleted")
+        return
     if target.name == "mongodb":
         from pymongo import UpdateOne
         updates = [UpdateOne({"_id": d["_id"]}, {"$set": {"title": d.get("title", "") + UPDATED}})
@@ -343,7 +372,7 @@ def write_batch(target, documents, refresh=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--database", choices=("mongodb", "couchdb"), required=True)
+    parser.add_argument("--database", choices=("mongodb", "couchdb", "postgres"), required=True)
     parser.add_argument("--target", default="dblp", help="database name (default: dblp)")
     parser.add_argument("--params", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)

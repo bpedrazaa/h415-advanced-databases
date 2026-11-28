@@ -8,6 +8,8 @@
     uv run bench run normal            the complete benchmark (~10 h)
     uv run bench run custom [--config FILE]
                                        your settings (custom.toml, see custom.example.toml)
+    uv run bench postgres --config FILE --run-dir DIR
+                                       the PostgreSQL baseline of one size, into a DBLP run
     uv run bench status                progress of the run in progress (another terminal)
     uv run bench analyze [RUN] [--open]
                                        the report of a run: can it be used, MongoDB vs
@@ -300,6 +302,11 @@ def cmd_test(args):
                             cwd=common.ROOT_DIR).returncode)
 
 
+def cmd_postgres(args):
+    from bench import postgres_run
+    sys.exit(postgres_run.main(["--config", args.config, "--run-dir", args.run_dir]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bench", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -316,6 +323,11 @@ def main(argv=None):
     run.add_argument("--config", help="custom: the settings file (default: custom.toml)")
     run.add_argument("--yes", action="store_true", help="start without confirmation")
     run.add_argument("--plan", action="store_true", help="show the plan and its duration only")
+    postgres = commands.add_parser("postgres", help="PostgreSQL baseline of one size, "
+                                                    "into a DBLP run directory")
+    postgres.add_argument("--config", required=True, help="settings file of the point")
+    postgres.add_argument("--run-dir", required=True,
+                          help="the _dblp run directory of that point")
     commands.add_parser("status", help="progress of the run in progress")
     analyze = commands.add_parser("analyze", aliases=["report"],
                                   help="the report of a run, with Excel and CSV export")
@@ -328,7 +340,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     {"setup": cmd_setup, "data": cmd_data, "load": cmd_load, "run": cmd_run,
      "status": cmd_status, "analyze": cmd_analyze, "report": cmd_analyze,
-     "test": cmd_test}[args.command](args)
+     "test": cmd_test, "postgres": cmd_postgres}[args.command](args)
 
 
 if __name__ == "__main__":

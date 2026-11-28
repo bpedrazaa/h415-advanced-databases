@@ -21,6 +21,10 @@ def count(database, name):
             return 0
         leftovers = len(target._get("_all_docs", startkey=json.dumps(WRITE_PREFIX),
                                     endkey=json.dumps(WRITE_PREFIX + "￰"))["rows"])
+    elif database == "postgres":
+        leftovers = target.conn.execute(
+            f"SELECT count(*) FROM {target.table} WHERE id LIKE %s",
+            (f"{WRITE_PREFIX}%",)).fetchone()[0]
     else:
         leftovers = target.collection.count_documents({"_id": {"$regex": f"^{WRITE_PREFIX}"}})
     return document_count(target) - leftovers
@@ -29,7 +33,7 @@ def count(database, name):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--database", choices=("mongodb", "couchdb"), required=True)
+    parser.add_argument("--database", choices=("mongodb", "couchdb", "postgres"), required=True)
     parser.add_argument("--target", required=True)
     args = parser.parse_args(argv)
     print(json.dumps({"count": count(args.database, args.target)}))

@@ -79,8 +79,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in docker/.env}
     # MongoDB gets a 1.5 GB cache of its 4 GB; Postgres gets a comparable one.
     command: ["postgres", "-c", "shared_buffers=1GB", "-c", "work_mem=64MB"]
-    ports:
-      - "127.0.0.1:5432:5432"
+    # No host port: the client reaches it on the compose network, and a local
+    # PostgreSQL on 5432 must not collide.
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

@@ -71,11 +71,20 @@ def credentials_from_conf():
 
 def ensure_env_file():
     """Creates docker/.env from its example, with the credentials of
-    conf/*.properties (they must be the same), if it does not exist."""
+    conf/*.properties (they must be the same), or adds the credentials a
+    previous version of the file did not have yet."""
+    values = credentials_from_conf()
     if docker.ENV_FILE.exists():
+        lines = docker.ENV_FILE.read_text(encoding="utf-8").splitlines()
+        present = {line.split("=", 1)[0] for line in lines
+                   if "=" in line and not line.startswith("#")}
+        missing = [key for key in values if key not in present]
+        if missing:
+            lines += [f"{key}={values[key]}" for key in missing]
+            docker.ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            common.log(f"Added {', '.join(missing)} to {docker.ENV_FILE}")
         return
     lines = []
-    values = credentials_from_conf()
     for line in docker.ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
         key = line.split("=", 1)[0]
         lines.append(f"{key}={values[key]}" if key in values and not line.startswith("#") else line)

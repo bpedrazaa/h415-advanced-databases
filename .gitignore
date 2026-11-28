@@ -205,3 +205,9 @@ results/progress.json
 results/progress.tmp
 ### Settings of a custom run ###
 custom.toml
+
+### Eclipse ###
+.settings/
+
+### Results: keep the run logs of committed runs (the generic *.log ignores them) ###
+!results/**/*.log

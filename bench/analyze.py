@@ -131,12 +131,24 @@ def run_of(name, directories):
     return run
 
 
+def run_directories(results_dir=RESULTS_DIR):
+    """The run directories of results/, at the top level and one level down."""
+    for entry in sorted(Path(results_dir).iterdir()):
+        if not entry.is_dir():
+            continue
+        if (entry / RESULTS_NAME).is_file():
+            yield entry
+            continue
+        for child in sorted(entry.iterdir()):
+            if child.is_dir() and (child / RESULTS_NAME).is_file():
+                yield child
+
+
 def find_runs(results_dir=RESULTS_DIR):
     """The runs of results/, the latest first."""
     groups = defaultdict(list)
-    for directory in sorted(Path(results_dir).iterdir()):
-        if directory.is_dir() and (directory / RESULTS_NAME).is_file():
-            groups[run_name(directory)].append(directory)
+    for directory in run_directories(results_dir):
+        groups[run_name(directory)].append(directory)
     runs = [run_of(name, directories) for name, directories in groups.items()]
     return sorted((run for run in runs if run.parts), key=lambda run: run.started, reverse=True)
 

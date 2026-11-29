@@ -1,0 +1,28 @@
+{
+  "database": "couchdb",
+  "target": "dblp_sample",
+  "documents_expected": 1000,
+  "documents_sent": 1000,
+  "documents_written": 1000,
+  "documents_failed": {},
+  "http_statuses": {
+    "201": 1
+  },
+  "elapsed_s": 0.1,
+  "documents_per_s": 10397,
+  "batch_size": 1000,
+  "workers": 1,
+  "cluster": {
+    "q": 2,
+    "n": 1,
+    "w": 1,
+    "r": 1
+  },
+  "doc_count": 1000,
+  "doc_del_count": 0,
+  "sizes_bytes": {
+    "file": 623006,
+    "external": 405859,
+    "active": 601194
+  }
+}

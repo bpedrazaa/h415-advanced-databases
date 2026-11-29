@@ -1,0 +1,5 @@
+size,ycsb_run,dblp_run,ycsb_commit,dblp_commit,cpu,cpu_count,power_ac,power_profile,cpu_governor,measurement_conditions
+1000,2026-11-28_20-12-48_ycsb,2026-11-28_20-12-48_dblp,3501eca,3501eca,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz,8,yes,unknown,performance,ok
+10000,2026-11-28_20-40-01_ycsb,2026-11-28_20-40-01_dblp,3501eca,3501eca,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz,8,yes,unknown,performance,ok
+100000,2026-11-28_21-12-13_ycsb,2026-11-28_21-12-13_dblp,3501eca,3501eca,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz,8,yes,unknown,performance,ok
+1000000,2026-11-28_22-30-30_ycsb,2026-11-28_22-30-30_dblp,3501eca,3501eca,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz,8,yes,unknown,performance,ok

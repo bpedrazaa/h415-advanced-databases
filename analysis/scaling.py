@@ -8,7 +8,7 @@ them) and scaling.png. It writes no report.
 
     uv run python3 analysis/scaling.py [--results DIR] [--out DIR]
 
-The output defaults to results/<stamp>_scaling/. A point contributes to the
+The output defaults to <results>/<stamp>_scaling/. A point contributes to the
 series of the parts it has, so a series can start later than 1K.
 """
 
@@ -393,14 +393,31 @@ def main():
     parser.add_argument("--results", default=ROOT / "results", type=Path,
                         help="directory of the runs")
     stamp = f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}"
-    parser.add_argument("--out", type=Path, default=ROOT / "results" / f"{stamp}_scaling",
-                        help="output directory")
+    parser.add_argument("--out", type=Path,
+                        help="output directory (default: <results>/<stamp>_scaling)")
     args = parser.parse_args()
+    if args.out is None:
+        args.out = args.results / f"{stamp}_scaling"
+
+    if not Path(args.results).is_dir():
+        print(f"no run directory {args.results}")
+        return 1
 
     points = find_points(args.results)
     if not points:
         print(f"no run of {SIZES_CONFIG} in {args.results}")
         return 1
+
+    for field in ("git_commit", "cpu_governor", "power_ac", "measurement_conditions"):
+        where = {}
+        for point in points:
+            for meta in point.metas.values():
+                where.setdefault(meta.get(field, ""), set()).add(point.size)
+        if len(where) > 1:
+            parts = "; ".join(f"{value or 'missing'}: "
+                              + ", ".join(f"{size:,}" for size in sorted(sizes))
+                              for value, sizes in where.items())
+            print(f"warning: the points disagree on {field} ({parts})")
 
     values = {}
     for point in points:

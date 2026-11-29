@@ -1,0 +1,12 @@
+/opt/java/openjdk/bin/java  -classpath /bench/YCSB-0.17.0/conf:/bench/YCSB-0.17.0/core/target/core-0.17.0.jar:/bench/YCSB-0.17.0/core/target/dependency/HdrHistogram-2.1.4.jar:/bench/YCSB-0.17.0/core/target/dependency/htrace-core4-4.1.0-incubating.jar:/bench/YCSB-0.17.0/core/target/dependency/jackson-core-asl-1.9.4.jar:/bench/YCSB-0.17.0/core/target/dependency/jackson-mapper-asl-1.9.4.jar:/bench/YCSB-0.17.0/mongodb/target/mongodb-binding-0.17.0.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/bson-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/bson-record-codec-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/mongodb-driver-core-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/mongodb-driver-sync-5.5.1.jar site.ycsb.Client -t -db site.ycsb.db.MongoDbClient -s -P /bench/YCSB-0.17.0/workloads/workloadc -P /bench/conf/mongodb.properties -P /tmp/tmpgypbqzmy.properties -p recordcount=1000000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-11-28_22-30-30_ycsb/ycsb/workloadc/mongodb/run-1.json
+Command line: -t -db site.ycsb.db.MongoDbClient -s -P /bench/YCSB-0.17.0/workloads/workloadc -P /bench/conf/mongodb.properties -P /tmp/tmpgypbqzmy.properties -p recordcount=1000000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-11-28_22-30-30_ycsb/ycsb/workloadc/mongodb/run-1.json
+YCSB Client 0.17.0
+
+Loading workload...
+Starting test.
+Nov 28, 2026 10:54:44 PM com.mongodb.internal.diagnostics.logging.Loggers shouldUseSLF4J
+WARNING: SLF4J not found on the classpath.  Logging is disabled for the 'org.mongodb.driver' component
+2026-11-28 22:54:44:831 0 sec: 0 operations; est completion in 0 second 
+DBWrapper: report latency for each error is false and specific error codes to track for latency are: []
+2026-11-28 22:54:54:774 10 sec: 46916 operations; 4691.6 current ops/sec; est completion in 12 seconds [READ: Count=46924, Max=182911, Min=127, Avg=203.67, 90=286, 99=710, 99.9=3229, 99.99=7323] 
+2026-11-28 22:55:02:492 17 sec: 100000 operations; 6877.06 current ops/sec; [READ: Count=53076, Max=10639, Min=126, Avg=143.78, 90=152, 99=262, 99.9=948, 99.99=5695] [CLEANUP: Count=1, Max=7495, Min=7492, Avg=7494, 90=7495, 99=7495, 99.9=7495, 99.99=7495] 

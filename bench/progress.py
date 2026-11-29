@@ -224,6 +224,15 @@ class Tracker:
                         self._line()
 
 
+def located(run):
+    """The run directory of the snapshot, wherever it was filed."""
+    directory = Path(run)
+    if directory.exists():
+        return str(directory)
+    found = sorted((common.ROOT_DIR / "results").glob(f"*/{directory.name}"))
+    return str(found[0]) if found else str(directory)
+
+
 def status(path=PROGRESS_FILE):
     """Text describing the run recorded in progress.json."""
     path = Path(path)
@@ -242,7 +251,7 @@ def status(path=PROGRESS_FILE):
         f"~{duration(snap['remaining_s'])} left · ends ~{snap['ends_at'][11:16]}",
     ]
     if snap["runs"]:
-        lines.append("Results: " + ", ".join(snap["runs"]))
+        lines.append("Results: " + ", ".join(located(run) for run in snap["runs"]))
     if snap["state"] == "running" and age > STALE_AFTER:
         lines.append(f"WARNING: no update for {duration(age)}: the run has probably stopped.")
     return "\n".join(lines)

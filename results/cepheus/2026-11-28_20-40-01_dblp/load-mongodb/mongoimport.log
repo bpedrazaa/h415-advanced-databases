@@ -1,0 +1,3 @@
+2026-11-28T20:10:56.425+0000	connected to: mongodb://mongodb:27017/
+2026-11-28T20:10:56.425+0000	dropping: `dblp_sample.publications`
+2026-11-28T20:10:56.837+0000	10000 document(s) imported successfully. 0 document(s) failed to import.

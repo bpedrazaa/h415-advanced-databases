@@ -1,0 +1,52 @@
+key,ycsb,dblp
+date,2026-11-28T22:30:30+01:00,2026-11-29T08:56:38+01:00
+part,ycsb,dblp
+mode,custom,custom
+config,bench/presets/sizes/1m.toml,bench/presets/sizes/1m.toml
+databases,mongodb couchdb,mongodb couchdb
+workloads,workloada workloadc,
+records,1000000,
+operations,100000,
+threads,1,
+repetitions,3,3
+cache,warm,
+drop_caches,False,False
+git_commit,3501eca,3501eca
+git_dirty,no,no
+python_version,3.12.3,3.12.3
+kernel,Linux 7.2.15-76070215-generic,Linux 7.2.15-76070215-generic
+cpu,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz,Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+cpu_count,8,8
+cpus_available,8,8
+memory_limit,max,max
+power_ac,yes,yes
+power_profile,unknown,unknown
+cpu_governor,performance,performance
+cpu_epp,performance,performance
+measurement_conditions,ok,ok
+mongodb_image,mongo:7.0.43@sha256:9854f7139445d766a9523571d6f047530c45547460ffcf8259eb2bf4264632ca,mongo:7.0.43@sha256:9854f7139445d766a9523571d6f047530c45547460ffcf8259eb2bf4264632ca
+mongodb_cpuset,4-5,4-5
+mongodb_memory_bytes,4294967296,4294967296
+couchdb_image,couchdb:3.5.2@sha256:8cf5f8442585c346d2717ff0ad95605731d2f19f67b8367840baa8d3b24ebc31,couchdb:3.5.2@sha256:8cf5f8442585c346d2717ff0ad95605731d2f19f67b8367840baa8d3b24ebc31
+couchdb_cpuset,4-5,4-5
+couchdb_memory_bytes,4294967296,4294967296
+client_image,sha256:bbcd1a232d29efa3e85bc58c3524b8d1da3224ca2801bf4d8d48d661249cebef,sha256:bbcd1a232d29efa3e85bc58c3524b8d1da3224ca2801bf4d8d48d661249cebef
+client_cpuset,6-7,6-7
+client_memory,2048m,2048m
+java_version,"openjdk version ""21.0.12.1"" 2026-08-18 LTS","openjdk version ""21.0.12.1"" 2026-08-18 LTS"
+jsonl,,dblp-random-1000000.jsonl
+jsonl_sha256,,a9ac0990b7acf30ac9f331129e74abab7dbcdd319e56426e0e4fefcfa0e1f24b
+documents,,1000000
+target,,dblp_sample
+dataset,,sample
+queries,,all
+steps,,prepare build index
+warmup,,1
+scan_params,,3
+scan_repetitions,,3
+write_repetitions,,3
+write_batch,,1000
+cold_repetitions,,3
+compaction,,False
+ingest,,False
+seed,,415

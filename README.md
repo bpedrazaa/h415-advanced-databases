@@ -672,9 +672,16 @@ One point per size, both parts, three databases:
 | `bench/presets/sizes/1m.toml` | 1,000,000 | 1,000,000 |
 
 ```bash
-make scaling-run        # the four sizes in order, about 12 h
-make scaling            # series.csv, fits.csv, points.csv, scaling.png
+make scaling-run MACHINE=<machine>   # the four sizes in order, about 13 h
+make scaling     MACHINE=<machine>   # series.csv, fits.csv, points.csv, scaling.png
 ```
+
+Each machine files its runs in `results/<host>/`, named after its host, so two
+people never overwrite each other's series (`MACHINE` defaults to the host name,
+lowercased). The
+analysis of one machine reads only that directory. A run started by hand writes
+at the top level of `results/`; move its three directories into
+`results/<machine>/` before the analysis.
 
 One size, for a smoke test:
 
@@ -682,13 +689,15 @@ One size, for a smoke test:
 uv run bench run custom --config bench/presets/sizes/1k.toml --yes
 uv run bench postgres --config bench/presets/sizes/1k.toml \
     --run-dir "$(ls -dt results/*_dblp | head -1)"
-uv run python3 analysis/scaling.py
+uv run python3 analysis/scaling.py --results results
 ```
 
 The sizes must run in order: each point replaces the `dblp_sample` database.
-The analysis reads every run whose `meta.txt` points at a preset of
-`bench/presets/sizes/`, keeps the latest run of each size and part, and
-writes the four files to `results/<stamp>_scaling/`.
+The analysis reads every run of the directory it is given whose `meta.txt`
+points at a preset of `bench/presets/sizes/`, keeps the latest run of each size
+and part, and writes the four files to `<results>/<stamp>_scaling/`. A machine
+directory is never read implicitly: it holds directories, and the analysis looks
+for `meta.txt` at the top level.
 
 ## Cold and warm cache
 

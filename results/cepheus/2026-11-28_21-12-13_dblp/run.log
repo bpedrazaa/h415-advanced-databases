@@ -1,0 +1,141 @@
+[22:26:44] DBLP run (custom): /home/bpedrazaa/masters/studies/2026-2027/q1/h415/project/advanced-databases/results/2026-11-28_21-12-13_dblp
+[22:26:44] Step 20/30: DBLP · data in both databases (loaded if missing)
+{"count": 10000}
+[22:26:54] Loading 100,000 documents into MongoDB dblp_sample.publications (batches of 1000, 1 worker(s), write concern {w: 1, j: true})
+2026-11-28T21:26:54.745+0000	connected to: mongodb://mongodb:27017/
+2026-11-28T21:26:54.745+0000	dropping: `dblp_sample.publications`
+2026-11-28T21:26:57.745+0000	[##################......] dblp_sample.publications	32.1MB/42.0MB (76.4%)
+2026-11-28T21:26:58.666+0000	[########################] dblp_sample.publications	42.0MB/42.0MB (100.0%)
+2026-11-28T21:26:58.666+0000	100000 document(s) imported successfully. 0 document(s) failed to import.
+[22:26:59] 100,000 documents written in 3.9 s (25,374/s)
+[22:26:59] Results: results/2026-11-28_21-12-13_dblp/load-mongodb
+{"count": 10000}
+[22:27:07] Deleting the existing database 'dblp_sample' (--recreate)...
+[22:27:07] Loading 100,000 documents into CouchDB 'dblp_sample' (q=2, n=1, batches of 1000, 1 worker(s))
+[22:27:16] 100,000 documents written in 9.8 s (10,246/s); HTTP 201: 100 requests
+[22:27:16] Results: results/2026-11-28_21-12-13_dblp/load-couchdb
+[22:27:17] Verifying the loads (both databases run for it)
+[22:27:23] Counting the documents in MongoDB...
+[22:27:24] Counting the documents in CouchDB (reads every document)...
+[22:27:34] Comparing 1000 documents drawn with seed 415...
+[22:27:34] OK: complete and identical loads. Results: results/2026-11-28_21-12-13_dblp/verify
+
+check                       manifest     MongoDB     CouchDB
+type: article                 50,373      50,373      50,373
+type: inproceedings           45,681      45,681      45,681
+type: proceedings                755         755         755
+type: book                       260         260         260
+type: incollection               788         788         788
+type: phdthesis                1,821       1,821       1,821
+type: mastersthesis                0           0           0
+type: data                       322         322         322
+total                        100,000     100,000     100,000
+year: integer                 99,969      99,969      99,969
+year: absent                      31          31          31
+
+Sample of 1000 documents (seed 415), compared with the file:
+  mongodb: 1000 identical, 0 missing, 0 different
+  couchdb: 1000 identical, 0 missing, 0 different
+
+[22:27:34] Step 21/30: DBLP · query parameters and expected results
+openjdk version "21.0.12.1" 2026-08-18 LTS
+OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+[22:27:35] Parameters reused from /dblp/dblp-random-100000.params.json
+[22:27:35] Step 22/30: DBLP · start MongoDB
+[22:27:37] Step 23/30: DBLP · MongoDB · prepare
+[22:27:38] prepare: 100,000 documents, no secondary index
+[22:27:38] noindex: disk: data (collection): 24.7 MB
+[22:27:38] noindex: disk: _id (_id_): 2.2 MB
+[22:27:39] Step 24/30: DBLP · MongoDB · build
+[22:27:40] build: author (author_1): 0.6 s, 5.2 MB
+[22:27:41] build: type_year (type_1_year_1): 0.2 s, 0.7 MB
+[22:27:41] build: year (year_1): 0.2 s, 0.6 MB
+[22:27:41] index: disk: data (collection): 24.7 MB
+[22:27:41] index: disk: _id (_id_): 2.2 MB
+[22:27:41] index: disk: author (author_1): 5.2 MB
+[22:27:41] index: disk: type_year (type_1_year_1): 0.7 MB
+[22:27:41] index: disk: year (year_1): 0.6 MB
+[22:27:41] Step 25/30: DBLP · MongoDB · index
+[22:27:42] index: checking the results of 7 (query, variant) against the expected ones (also the first warm-up)...
+[22:27:43] index: every result matches
+[22:27:43] index: point_read/primary: 3 x 100 executions in 0.2 s
+[22:27:43] index: author_search/index: 3 x 20 executions in 0.0 s
+[22:27:44] index: year_type_filter/index: 3 x 20 executions in 0.5 s
+[22:27:44] index: per_year/index: 3 x 1 executions in 0.3 s
+[22:27:45] index: top_venues/index: 3 x 1 executions in 0.5 s
+[22:27:47] index: top_authors/index: 3 x 1 executions in 1.9 s
+[22:27:47] index: coauthors/index: 3 x 20 executions in 0.0 s
+[22:27:47] index: writes: 3 x (insert, update, delete) of 1000 documents
+[22:27:48] Step 26/30: DBLP · start CouchDB
+[22:27:54] Step 27/30: DBLP · CouchDB · prepare
+[22:27:55] prepare: 100,000 documents, no secondary index
+[22:27:55] noindex: disk: data (database): 73.2 MB
+[22:27:55] Step 28/30: DBLP · CouchDB · build
+[22:28:03] build: type_year (mango): 7.5 s, 21.8 MB
+[22:28:22] build: author (view): 18.6 s, 71.1 MB
+[22:28:35] build: type_year (view): 13.3 s, 18.9 MB
+[22:28:47] build: year (view): 12.3 s, 18.4 MB
+[22:28:59] build: venue (view): 11.5 s, 17.8 MB
+[22:28:59] index: disk: data (database): 73.3 MB
+[22:28:59] index: disk: type_year (mango): 21.8 MB
+[22:28:59] index: disk: author (view): 71.1 MB
+[22:28:59] index: disk: type_year (view): 18.9 MB
+[22:28:59] index: disk: year (view): 18.4 MB
+[22:28:59] index: disk: venue (view): 17.8 MB
+[22:28:59] Step 29/30: DBLP · CouchDB · index
+[22:28:59] index: checking the results of 8 (query, variant) against the expected ones (also the first warm-up)...
+[22:29:13] index: every result matches
+[22:29:14] index: point_read/primary: 3 x 100 executions in 0.7 s
+[22:29:14] index: author_search/view: 3 x 20 executions in 0.2 s
+[22:29:24] index: year_type_filter/mango: 3 x 20 executions in 10.0 s
+[22:29:34] index: year_type_filter/view: 3 x 20 executions in 10.0 s
+[22:29:34] index: per_year/view: 3 x 1 executions in 0.1 s
+[22:29:36] index: top_venues/view: 3 x 1 executions in 1.5 s
+[22:29:55] index: top_authors/view: 3 x 1 executions in 19.2 s
+[22:29:55] index: coauthors/view: 3 x 20 executions in 0.2 s
+[22:30:04] index: writes: 3 x (insert, update, delete) of 1000 documents
+[22:30:04] Step 30/30: DBLP · report
+[22:30:06] Report: /home/bpedrazaa/masters/studies/2026-2027/q1/h415/project/advanced-databases/results/2026-11-28_21-12-13_report/report.html
+[22:30:06] postgres: steps prepare, build, index on dblp-random-100000.jsonl
+[22:30:06] postgres: stopping MongoDB and CouchDB, starting PostgreSQL
+ Container docker-client-run-512f253c8b35 Creating 
+ Container docker-client-run-512f253c8b35 Created 
+[22:30:14] Loading 100,000 documents into PostgreSQL dblp_sample.publications
+[22:30:18] 100,000 documents written in 3.7 s (27,362/s)
+[22:30:18] Results: results/2026-11-28_21-12-13_dblp/load-postgres
+[22:30:18] postgres: loaded in 4.7 s
+ Container docker-client-run-bc792916b965 Creating 
+ Container docker-client-run-bc792916b965 Created 
+[22:30:19] prepare: 100,000 documents, no secondary index
+[22:30:19] noindex: disk: data (table): 61.7 MB
+[22:30:19] noindex: disk: _id (publications_pkey): 6.1 MB
+[22:30:19] postgres: prepare in 1.0 s
+ Container docker-client-run-9755897fc434 Creating 
+ Container docker-client-run-9755897fc434 Created 
+[22:30:21] build: author (authors_gin): 1.1 s, 21.5 MB
+[22:30:21] build: type_year (type_year_btree): 0.1 s, 0.8 MB
+[22:30:21] build: year (year_btree): 0.0 s, 0.7 MB
+[22:30:21] build: venue (venue_btree): 0.1 s, 1.0 MB
+[22:30:21] index: disk: data (table): 61.7 MB
+[22:30:21] index: disk: _id (publications_pkey): 6.1 MB
+[22:30:21] index: disk: author (authors_gin): 21.5 MB
+[22:30:21] index: disk: type_year (type_year_btree): 0.8 MB
+[22:30:21] index: disk: year (year_btree): 0.7 MB
+[22:30:21] index: disk: venue (venue_btree): 1.0 MB
+[22:30:21] postgres: build in 2.3 s
+ Container docker-client-run-aecb58b04a43 Creating 
+ Container docker-client-run-aecb58b04a43 Created 
+[22:30:22] index: checking the results of 7 (query, variant) against the expected ones (also the first warm-up)...
+[22:30:24] index: every result matches
+[22:30:24] index: point_read/primary: 3 x 100 executions in 0.1 s
+[22:30:24] index: author_search/index: 3 x 20 executions in 0.0 s
+[22:30:25] index: year_type_filter/index: 3 x 20 executions in 0.9 s
+[22:30:25] index: per_year/index: 3 x 1 executions in 0.1 s
+[22:30:25] index: top_venues/index: 3 x 1 executions in 0.1 s
+[22:30:28] index: top_authors/index: 3 x 1 executions in 3.0 s
+[22:30:29] index: coauthors/index: 3 x 20 executions in 0.2 s
+[22:30:29] index: writes: 3 x (insert, update, delete) of 1000 documents
+[22:30:29] postgres: index in 7.5 s
+[22:30:29] postgres: stopping the service
+[22:30:29] postgres: done

@@ -1,0 +1,13 @@
+{
+  "database": "postgres",
+  "target": "dblp_sample.publications",
+  "documents_expected": 100000,
+  "documents_written": 100000,
+  "elapsed_s": 3.65,
+  "documents_per_s": 27362,
+  "count": 100000,
+  "sizes_bytes": {
+    "data": 67960832,
+    "indexes": 6135808
+  }
+}

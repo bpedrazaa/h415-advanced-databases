@@ -1,0 +1,6 @@
+Machine   HP Pavilion Gaming Laptop 15-cx0xxx
+Host      cepheus
+CPU       Intel Core i5-8300H
+Memory    32 GiB
+Disk      NVMe SSD 512 GB
+System    Pop!_OS 24.04 LTS

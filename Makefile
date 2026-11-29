@@ -6,8 +6,11 @@
 #   make test-run          uv run bench run test
 #   make normal-run        uv run bench run normal
 #   make custom-run        uv run bench run custom (custom.toml)
-#   make scaling-run       the four sizes of the scaling series, one after the other
-#   make scaling           series.csv, fits.csv and scaling.png of the runs of the series
+#   make scaling-run       the four sizes, filed under results/$(MACHINE), then the analysis
+#   make scaling           series.csv, fits.csv and scaling.png of one machine
+
+# Host name, lowercased: each machine files its runs under its own name.
+MACHINE ?= $(shell hostname | tr 'A-Z' 'a-z')
 
 .PHONY: setup data load status analyze test test-run normal-run custom-run scaling-run scaling
 
@@ -23,13 +26,20 @@ normal-run:
 custom-run:
 	uv run bench run custom
 
-# The points are sequential: each one replaces the DBLP sample database.
+# The points are sequential: each one replaces the DBLP sample database and is
+# filed into results/$(MACHINE) once it ends.
 scaling-run:
+	@mkdir -p "results/$(MACHINE)"
 	@for size in 1k 10k 100k 1m; do \
-		uv run bench run custom --config bench/presets/sizes/$$size.toml --yes && \
+		uv run bench run custom --config bench/presets/sizes/$$size.toml --yes || exit 1; \
+		dblp=$$(ls -dt results/*_dblp | head -1); \
 		uv run bench postgres --config bench/presets/sizes/$$size.toml \
-			--run-dir "$$(ls -dt results/*_dblp | head -1)"; \
+			--run-dir "$$dblp" || exit 1; \
+		stamp=$$(basename "$$dblp" _dblp); \
+		mv "results/$${stamp}_ycsb" "results/$${stamp}_dblp" "results/$${stamp}_report" \
+			"results/$(MACHINE)/" || exit 1; \
 	done
+	uv run python3 analysis/scaling.py --results "results/$(MACHINE)"
 
 scaling:
-	uv run python3 analysis/scaling.py
+	uv run python3 analysis/scaling.py --results "results/$(MACHINE)"

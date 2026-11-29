@@ -1,0 +1,19 @@
+[
+  {"metric": "OVERALL", "measurement": "RunTime(ms)", "value": 20500},
+  {"metric": "OVERALL", "measurement": "Throughput(ops/sec)", "value": 4878.0},
+  {"metric": "READ", "measurement": "Operations", "value": 50000},
+  {"metric": "READ", "measurement": "AverageLatency(us)", "value": 245.5},
+  {"metric": "READ", "measurement": "MinLatency(us)", "value": 112},
+  {"metric": "READ", "measurement": "MaxLatency(us)", "value": 1870},
+  {"metric": "READ", "measurement": "95thPercentileLatency(us)", "value": 412},
+  {"metric": "READ", "measurement": "99thPercentileLatency(us)", "value": 688},
+  {"metric": "READ", "measurement": "Return=OK", "value": 50000},
+  {"metric": "UPDATE", "measurement": "Operations", "value": 50000},
+  {"metric": "UPDATE", "measurement": "AverageLatency(us)", "value": 301.2},
+  {"metric": "UPDATE", "measurement": "MinLatency(us)", "value": 140},
+  {"metric": "UPDATE", "measurement": "MaxLatency(us)", "value": 2410},
+  {"metric": "UPDATE", "measurement": "95thPercentileLatency(us)", "value": 503},
+  {"metric": "UPDATE", "measurement": "99thPercentileLatency(us)", "value": 812},
+  {"metric": "UPDATE", "measurement": "Return=OK", "value": 49998},
+  {"metric": "UPDATE", "measurement": "Return=CONFLICT", "value": 2}
+]

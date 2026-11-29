@@ -5,7 +5,7 @@ from pathlib import Path
 from analysis import results as ycsb_results
 from bench import ycsb
 
-EXPORT = Path(__file__).resolve().parents[2] / "results/2026-09-26_19-47-44/workloada/mongodb/run-1.json"
+EXPORT = Path(__file__).resolve().parent / "data" / "ycsb-workloada-mongodb-run-1.json"
 
 
 def test_result_rows_of_a_ycsb_export():

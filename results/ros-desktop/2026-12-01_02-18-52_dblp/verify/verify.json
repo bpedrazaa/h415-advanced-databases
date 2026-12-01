@@ -1,0 +1,86 @@
+{
+  "counts": [
+    {
+      "check": "type: article",
+      "manifest": 50475,
+      "mongodb": 50475,
+      "couchdb": 50475
+    },
+    {
+      "check": "type: inproceedings",
+      "manifest": 45606,
+      "mongodb": 45606,
+      "couchdb": 45606
+    },
+    {
+      "check": "type: proceedings",
+      "manifest": 714,
+      "mongodb": 714,
+      "couchdb": 714
+    },
+    {
+      "check": "type: book",
+      "manifest": 260,
+      "mongodb": 260,
+      "couchdb": 260
+    },
+    {
+      "check": "type: incollection",
+      "manifest": 793,
+      "mongodb": 793,
+      "couchdb": 793
+    },
+    {
+      "check": "type: phdthesis",
+      "manifest": 1794,
+      "mongodb": 1794,
+      "couchdb": 1794
+    },
+    {
+      "check": "type: mastersthesis",
+      "manifest": 0,
+      "mongodb": 0,
+      "couchdb": 0
+    },
+    {
+      "check": "type: data",
+      "manifest": 358,
+      "mongodb": 358,
+      "couchdb": 358
+    },
+    {
+      "check": "total",
+      "manifest": 100000,
+      "mongodb": 100000,
+      "couchdb": 100000
+    },
+    {
+      "check": "year: integer",
+      "manifest": 99966,
+      "mongodb": 99966,
+      "couchdb": 99966
+    },
+    {
+      "check": "year: absent",
+      "manifest": 34,
+      "mongodb": 34,
+      "couchdb": 34
+    }
+  ],
+  "counts_ok": true,
+  "sample": {
+    "size": 1000,
+    "seed": 415,
+    "mongodb": {
+      "identical": 1000,
+      "missing": [],
+      "different": {}
+    },
+    "couchdb": {
+      "identical": 1000,
+      "missing": [],
+      "different": {}
+    }
+  },
+  "sample_ok": true
+}

@@ -1,0 +1,12 @@
+{
+  "index": {
+    "point_read/primary": "GET /{db}/{id} (primary index)",
+    "author_search/view": "view",
+    "year_type_filter/mango": "mango index type_year (json)",
+    "year_type_filter/view": "view",
+    "per_year/view": "view",
+    "top_venues/view": "view",
+    "top_authors/view": "view",
+    "coauthors/view": "view"
+  }
+}

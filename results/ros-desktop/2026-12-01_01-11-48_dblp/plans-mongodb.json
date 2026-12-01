@@ -1,0 +1,11 @@
+{
+  "index": {
+    "point_read/primary": "IDHACK",
+    "author_search/index": "FETCH > IXSCAN(author_1)",
+    "year_type_filter/index": "FETCH > IXSCAN(type_1_year_1)",
+    "per_year/index": "PROJECTION_SIMPLE > COLLSCAN",
+    "top_venues/index": "PROJECTION_DEFAULT > COLLSCAN",
+    "top_authors/index": "PROJECTION_DEFAULT > COLLSCAN",
+    "coauthors/index": "PROJECTION_DEFAULT > FETCH > IXSCAN(author_1)"
+  }
+}

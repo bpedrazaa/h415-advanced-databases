@@ -1,0 +1,366 @@
+{
+  "index": {
+    "point_read/primary": [
+      {
+        "Plan": {
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "publications_pkey",
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 0.28,
+          "Total Cost": 8.29,
+          "Plan Rows": 1,
+          "Plan Width": 32,
+          "Index Cond": "(id = 'reference/snam/X14bp'::text)"
+        }
+      }
+    ],
+    "author_search/index": [
+      {
+        "Plan": {
+          "Node Type": "Bitmap Heap Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 12.87,
+          "Total Cost": 42.16,
+          "Plan Rows": 10,
+          "Plan Width": 32,
+          "Recheck Cond": "((doc -> 'author'::text) @> jsonb_build_array('Vladimir Nikulin'::text))",
+          "Plans": [
+            {
+              "Node Type": "Bitmap Index Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Index Name": "authors_gin",
+              "Startup Cost": 0.0,
+              "Total Cost": 12.86,
+              "Plan Rows": 10,
+              "Plan Width": 0,
+              "Index Cond": "((doc -> 'author'::text) @> jsonb_build_array('Vladimir Nikulin'::text))"
+            }
+          ]
+        }
+      }
+    ],
+    "year_type_filter/index": [
+      {
+        "Plan": {
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "type_year_btree",
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 0.28,
+          "Total Cost": 8.3,
+          "Plan Rows": 1,
+          "Plan Width": 32,
+          "Index Cond": "((type = 'article'::text) AND (year >= '2024'::smallint) AND (year <= '2026'::smallint))"
+        }
+      }
+    ],
+    "per_year/index": [
+      {
+        "Plan": {
+          "Node Type": "Aggregate",
+          "Strategy": "Hashed",
+          "Partial Mode": "Simple",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 90.97,
+          "Total Cost": 92.97,
+          "Plan Rows": 200,
+          "Plan Width": 12,
+          "Group Key": [
+            "year"
+          ],
+          "Planned Partitions": 0,
+          "Plans": [
+            {
+              "Node Type": "Seq Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Relation Name": "publications",
+              "Alias": "publications",
+              "Startup Cost": 0.0,
+              "Total Cost": 86.0,
+              "Plan Rows": 995,
+              "Plan Width": 4,
+              "Filter": "(year IS NOT NULL)"
+            }
+          ]
+        }
+      }
+    ],
+    "top_venues/index": [
+      {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 98.3,
+          "Total Cost": 98.35,
+          "Plan Rows": 20,
+          "Plan Width": 72,
+          "Plans": [
+            {
+              "Node Type": "Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 98.3,
+              "Total Cost": 98.8,
+              "Plan Rows": 200,
+              "Plan Width": 72,
+              "Sort Key": [
+                "(count(*)) DESC",
+                "venue COLLATE \"C\""
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Strategy": "Hashed",
+                  "Partial Mode": "Simple",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 90.97,
+                  "Total Cost": 92.97,
+                  "Plan Rows": 200,
+                  "Plan Width": 72,
+                  "Group Key": [
+                    "venue"
+                  ],
+                  "Planned Partitions": 0,
+                  "Plans": [
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "publications",
+                      "Alias": "publications",
+                      "Startup Cost": 0.0,
+                      "Total Cost": 86.0,
+                      "Plan Rows": 995,
+                      "Plan Width": 32,
+                      "Filter": "(venue IS NOT NULL)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "top_authors/index": [
+      {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 5093.33,
+          "Total Cost": 5093.38,
+          "Plan Rows": 20,
+          "Plan Width": 72,
+          "Plans": [
+            {
+              "Node Type": "Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 5093.33,
+              "Total Cost": 5093.83,
+              "Plan Rows": 200,
+              "Plan Width": 72,
+              "Sort Key": [
+                "(count(*)) DESC",
+                "a.value COLLATE \"C\""
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Strategy": "Hashed",
+                  "Partial Mode": "Simple",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 5086.01,
+                  "Total Cost": 5088.01,
+                  "Plan Rows": 200,
+                  "Plan Width": 72,
+                  "Group Key": [
+                    "a.value"
+                  ],
+                  "Planned Partitions": 0,
+                  "Plans": [
+                    {
+                      "Node Type": "Aggregate",
+                      "Strategy": "Hashed",
+                      "Partial Mode": "Simple",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Startup Cost": 2586.01,
+                      "Total Cost": 3586.01,
+                      "Plan Rows": 100000,
+                      "Plan Width": 64,
+                      "Group Key": [
+                        "p.id",
+                        "a.value"
+                      ],
+                      "Planned Partitions": 0,
+                      "Plans": [
+                        {
+                          "Node Type": "Nested Loop",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Join Type": "Inner",
+                          "Startup Cost": 0.01,
+                          "Total Cost": 2086.01,
+                          "Plan Rows": 100000,
+                          "Plan Width": 64,
+                          "Inner Unique": false,
+                          "Plans": [
+                            {
+                              "Node Type": "Seq Scan",
+                              "Parent Relationship": "Outer",
+                              "Parallel Aware": false,
+                              "Async Capable": false,
+                              "Relation Name": "publications",
+                              "Alias": "p",
+                              "Startup Cost": 0.0,
+                              "Total Cost": 86.0,
+                              "Plan Rows": 1000,
+                              "Plan Width": 64
+                            },
+                            {
+                              "Node Type": "Function Scan",
+                              "Parent Relationship": "Inner",
+                              "Parallel Aware": false,
+                              "Async Capable": false,
+                              "Function Name": "jsonb_array_elements_text",
+                              "Alias": "a",
+                              "Startup Cost": 0.01,
+                              "Total Cost": 1.0,
+                              "Plan Rows": 100,
+                              "Plan Width": 32
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "coauthors/index": [
+      {
+        "Plan": {
+          "Node Type": "Aggregate",
+          "Strategy": "Hashed",
+          "Partial Mode": "Simple",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 94.27,
+          "Total Cost": 96.27,
+          "Plan Rows": 200,
+          "Plan Width": 40,
+          "Group Key": [
+            "a.value"
+          ],
+          "Planned Partitions": 0,
+          "Plans": [
+            {
+              "Node Type": "Aggregate",
+              "Strategy": "Hashed",
+              "Partial Mode": "Simple",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 69.52,
+              "Total Cost": 79.42,
+              "Plan Rows": 990,
+              "Plan Width": 64,
+              "Group Key": [
+                "p.id",
+                "a.value"
+              ],
+              "Planned Partitions": 0,
+              "Plans": [
+                {
+                  "Node Type": "Nested Loop",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Join Type": "Inner",
+                  "Startup Cost": 12.87,
+                  "Total Cost": 64.57,
+                  "Plan Rows": 990,
+                  "Plan Width": 64,
+                  "Inner Unique": false,
+                  "Plans": [
+                    {
+                      "Node Type": "Bitmap Heap Scan",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "publications",
+                      "Alias": "p",
+                      "Startup Cost": 12.87,
+                      "Total Cost": 42.16,
+                      "Plan Rows": 10,
+                      "Plan Width": 64,
+                      "Recheck Cond": "((doc -> 'author'::text) @> jsonb_build_array('Vladimir Nikulin'::text))",
+                      "Plans": [
+                        {
+                          "Node Type": "Bitmap Index Scan",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Index Name": "authors_gin",
+                          "Startup Cost": 0.0,
+                          "Total Cost": 12.86,
+                          "Plan Rows": 10,
+                          "Plan Width": 0,
+                          "Index Cond": "((doc -> 'author'::text) @> jsonb_build_array('Vladimir Nikulin'::text))"
+                        }
+                      ]
+                    },
+                    {
+                      "Node Type": "Function Scan",
+                      "Parent Relationship": "Inner",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Function Name": "jsonb_array_elements_text",
+                      "Alias": "a",
+                      "Startup Cost": 0.01,
+                      "Total Cost": 1.25,
+                      "Plan Rows": 99,
+                      "Plan Width": 32,
+                      "Filter": "(value <> 'Vladimir Nikulin'::text)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

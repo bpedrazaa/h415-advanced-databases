@@ -1,0 +1,18 @@
+/opt/java/openjdk/bin/java  -classpath /bench/YCSB-0.17.0/conf:/bench/YCSB-0.17.0/core/target/core-0.17.0.jar:/bench/YCSB-0.17.0/core/target/dependency/HdrHistogram-2.1.4.jar:/bench/YCSB-0.17.0/core/target/dependency/htrace-core4-4.1.0-incubating.jar:/bench/YCSB-0.17.0/core/target/dependency/jackson-core-asl-1.9.4.jar:/bench/YCSB-0.17.0/core/target/dependency/jackson-mapper-asl-1.9.4.jar:/bench/YCSB-0.17.0/mongodb/target/mongodb-binding-0.17.0.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/bson-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/bson-record-codec-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/mongodb-driver-core-5.5.1.jar:/bench/YCSB-0.17.0/mongodb/target/dependency/mongodb-driver-sync-5.5.1.jar site.ycsb.Client -load -db site.ycsb.db.MongoDbClient -s -P /bench/YCSB-0.17.0/workloads/workloadc -P /bench/conf/mongodb.properties -P /tmp/tmperqu53ki.properties -p recordcount=100000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-12-01_02-18-52_ycsb/ycsb/workloadc/mongodb/load-3.json
+Command line: -load -db site.ycsb.db.MongoDbClient -s -P /bench/YCSB-0.17.0/workloads/workloadc -P /bench/conf/mongodb.properties -P /tmp/tmperqu53ki.properties -p recordcount=100000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-12-01_02-18-52_ycsb/ycsb/workloadc/mongodb/load-3.json
+YCSB Client 0.17.0
+
+Loading workload...
+Starting test.
+Dec 01, 2026 3:14:34 AM com.mongodb.internal.diagnostics.logging.Loggers shouldUseSLF4J
+WARNING: SLF4J not found on the classpath.  Logging is disabled for the 'org.mongodb.driver' component
+2026-12-01 03:14:34:181 0 sec: 0 operations; est completion in 0 second 
+DBWrapper: report latency for each error is false and specific error codes to track for latency are: []
+2026-12-01 03:14:44:164 10 sec: 12606 operations; 1260.6 current ops/sec; est completion in 1 minute [INSERT: Count=12607, Max=119423, Min=531, Avg=767.95, 90=1089, 99=1308, 99.9=3091, 99.99=8455] 
+2026-12-01 03:14:54:164 20 sec: 26830 operations; 1422.4 current ops/sec; est completion in 55 seconds [INSERT: Count=14224, Max=6431, Min=520, Avg=700.28, 90=959, 99=1087, 99.9=1707, 99.99=5319] 
+2026-12-01 03:15:04:162 29 sec: 40895 operations; 1406.78 current ops/sec; est completion in 44 seconds [INSERT: Count=14064, Max=11151, Min=477, Avg=708.53, 90=967, 99=1091, 99.9=2361, 99.99=10159] 
+2026-12-01 03:15:14:162 39 sec: 54922 operations; 1402.7 current ops/sec; est completion in 33 seconds [INSERT: Count=14027, Max=4791, Min=474, Avg=710.49, 90=970, 99=1094, 99.9=1957, 99.99=4575] 
+2026-12-01 03:15:24:162 49 sec: 69069 operations; 1414.7 current ops/sec; est completion in 23 seconds [INSERT: Count=14147, Max=8495, Min=513, Avg=704.76, 90=979, 99=1112, 99.9=1921, 99.99=6551] 
+2026-12-01 03:15:34:160 59 sec: 82594 operations; 1352.77 current ops/sec; est completion in 13 seconds [INSERT: Count=13525, Max=7303, Min=503, Avg=737.74, 90=1077, 99=1139, 99.9=1777, 99.99=7059] 
+2026-12-01 03:15:44:160 69 sec: 96111 operations; 1351.7 current ops/sec; est completion in 3 second [INSERT: Count=13517, Max=6951, Min=517, Avg=738.08, 90=1068, 99=1128, 99.9=2175, 99.99=5095] 
+2026-12-01 03:15:46:873 72 sec: 100000 operations; 1433.47 current ops/sec; [CLEANUP: Count=1, Max=5623, Min=5620, Avg=5622, 90=5623, 99=5623, 99.9=5623, 99.99=5623] [INSERT: Count=3889, Max=3695, Min=547, Avg=694.55, 90=954, 99=1078, 99.9=1423, 99.99=3695] 

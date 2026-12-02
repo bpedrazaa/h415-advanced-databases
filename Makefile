@@ -10,7 +10,7 @@
 #   make scaling           series.csv, fits.csv and scaling.png of one machine
 
 # Host name, lowercased: each machine files its runs under its own name.
-MACHINE ?= $(shell hostname | tr 'A-Z' 'a-z')
+MACHINE ?= $(shell uv run python -c "import socket; print(socket.gethostname().lower())")
 
 .PHONY: setup data load status analyze test test-run normal-run custom-run scaling-run scaling
 

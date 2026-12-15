@@ -1,0 +1,19 @@
+{
+  "database": "mongodb",
+  "target": "dblp_sample.publications",
+  "documents_expected": 1000000,
+  "documents_written": 1000000,
+  "documents_failed": 0,
+  "elapsed_s": 26.62,
+  "documents_per_s": 37563,
+  "batch_size": 1000,
+  "workers": 1,
+  "write_concern": "{w: 1, j: true}",
+  "count": 1000000,
+  "sizes_bytes": {
+    "size": 492460863,
+    "storageSize": 220495872,
+    "totalIndexSize": 20619264
+  },
+  "indexes": 1
+}

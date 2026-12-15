@@ -1,0 +1,17 @@
+group,compared,unit,better_is,mongodb,mongodb_variant,couchdb,couchdb_variant,winner,ratio,consistency,consistency_detail
+"YCSB, run phase: throughput","Workload A: 50% reads, 50% updates",ops/s,higher,2412.370636624611,,255.94365144569772,,mongodb,9.425,clear,"3 vs 3 measurements, ranges apart"
+"YCSB, run phase: throughput",Workload C: 100% reads,ops/s,higher,4667.008913987026,,780.1772562726252,,mongodb,5.982,clear,"3 vs 3 measurements, ranges apart"
+"YCSB, load phase: throughput","Insert 100,000 records (every load of the run)",ops/s,higher,1369.9563096440093,,229.9519032794854,,mongodb,5.958,clear,"6 vs 6 measurements, ranges apart"
+DBLP queries with indexes (warm cache),point_read: the document with a given key,ms,lower,0.3158979998261202,primary,1.534386499770335,primary,mongodb,4.857,clear,100/100 parameters
+DBLP queries with indexes (warm cache),author_search: the publications of an author,ms,lower,0.35231150104664266,index,2.505775999452453,view,mongodb,7.112,clear,20/20 parameters
+DBLP queries with indexes (warm cache),year_type_filter: the publications of a type between two years,ms,lower,1.398181000695331,index,71.28269700024248,view,mongodb,50.982,clear,20/20 parameters
+DBLP queries with indexes (warm cache),per_year: number of publications per year,ms,lower,34.4922519998363,index,37.8114649993222,view,mongodb,1.096,clear,"3 vs 3 measurements, ranges apart"
+DBLP queries with indexes (warm cache),top_venues: the 20 venues with most publications,ms,lower,64.40699300037522,index,408.475639000244,view,mongodb,6.342,clear,"3 vs 3 measurements, ranges apart"
+DBLP queries with indexes (warm cache),top_authors: the 20 authors with most publications,ms,lower,269.8733959987294,index,5081.958299000689,view,mongodb,18.831,clear,"3 vs 3 measurements, ranges apart"
+DBLP queries with indexes (warm cache),coauthors: the co-authors of an author,ms,lower,0.46784400001342874,index,2.492915499715309,view,mongodb,5.329,clear,20/20 parameters
+DBLP: what the indexes cost,Build every secondary index (one after the other),s,lower,0.3760514110017539,3 indexes,51.0708098699979,5 indexes,mongodb,135.808,,
+DBLP: what the indexes cost,Disk after compaction: the data,bytes,lower,26505216.0,,73175454.0,,mongodb,2.761,,
+DBLP: what the indexes cost,Disk after compaction: data + indexes,bytes,lower,33017856.0,,187943448.0,,mongodb,5.692,,
+"DBLP writes: one batch of documents, with the indexes","Insert 1,000 documents",ms,lower,12.202648000311456,,933.6100880027516,write + view refresh,mongodb,76.509,clear,"3 vs 3 measurements, ranges apart"
+"DBLP writes: one batch of documents, with the indexes","Update 1,000 documents",ms,lower,11.439228001108859,,839.05715200126,write + view refresh,mongodb,73.349,clear,"3 vs 3 measurements, ranges apart"
+"DBLP writes: one batch of documents, with the indexes","Delete 1,000 documents",ms,lower,12.466526000935119,,906.4261879975675,write + view refresh,mongodb,72.709,clear,"3 vs 3 measurements, ranges apart"

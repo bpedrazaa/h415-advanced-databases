@@ -1,0 +1,5 @@
+size,ycsb_run,dblp_run,ycsb_commit,dblp_commit,cpu,cpu_count,power_ac,power_profile,cpu_governor,measurement_conditions
+1000,2026-12-01_01-11-48_ycsb,2026-12-01_01-11-48_dblp,6be6603,6be6603,AMD Ryzen 5 9600X 6-Core Processor,12,yes,unknown,unknown,ok
+10000,2026-12-01_01-42-58_ycsb,2026-12-01_01-42-58_dblp,6be6603,6be6603,AMD Ryzen 5 9600X 6-Core Processor,12,yes,unknown,unknown,ok
+100000,2026-12-01_02-18-52_ycsb,2026-12-01_02-18-52_dblp,6be6603,6be6603,AMD Ryzen 5 9600X 6-Core Processor,12,yes,unknown,unknown,ok
+1000000,2026-12-01_03-45-37_ycsb,2026-12-01_03-45-37_dblp,6be6603,6be6603,AMD Ryzen 5 9600X 6-Core Processor,12,yes,unknown,unknown,ok

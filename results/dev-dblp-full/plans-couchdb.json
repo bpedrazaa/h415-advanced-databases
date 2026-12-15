@@ -1,8 +1,0 @@
-{
-  "noindex": {
-    "point_read/primary": "GET /{db}/{id} (primary index)",
-    "author_search/noindex": "mango index _all_docs (special)",
-    "year_type_filter/noindex": "mango index _all_docs (special)",
-    "coauthors/noindex": "mango index _all_docs (special)"
-  }
-}

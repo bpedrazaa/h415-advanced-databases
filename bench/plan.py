@@ -19,7 +19,7 @@ from bench.dblp_indexes import COUCH_MANGO, COUCH_VIEWS, MONGO_INDEXES, mongo_in
 from bench.dblp_queries import QUERIES, CouchDB, MongoDB
 
 FULL_DOCUMENTS = 8_777_600
-LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB"}
+LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL"}
 
 # -- costs, in seconds ----------------------------------------------------------
 
@@ -31,8 +31,10 @@ LOAD_CHECK = 30            # bench.run load when the data is there
 REPORT = 20
 
 # YCSB, per record loaded and per operation (100,000 of each, 1 thread).
-YCSB_INSERT = {"mongodb": 0.00058, "couchdb": 0.00285}
+YCSB_INSERT = {"mongodb": 0.00058, "couchdb": 0.00285, "postgres": 0.0015}
 YCSB_OPERATION = {
+    # Initial estimates from a local JDBC smoke run; the tracker adjusts them live.
+    "postgres": {"workloada": 0.0008, "workloadc": 0.00012},
     "mongodb": {"workloada": 0.00038, "workloadb": 0.00027, "workloadc": 0.00028,
                 "workloadd": 0.00028, "workloade": 0.00054, "workloadf": 0.00056},
     "couchdb": {"workloada": 0.0024, "workloadb": 0.0011, "workloadc": 0.00092,
@@ -124,7 +126,10 @@ def query_cost(database, query, variant, scale):
 
 
 def ycsb_tasks(config):
-    settings, databases = config["ycsb"], config["run"]["databases"]
+    settings = config["ycsb"]
+    databases = list(config["run"]["databases"])
+    if config.get("include_postgres"):
+        databases.append("postgres")
     caches = ["warm", "cold"] if settings["cache"] == "both" else [settings["cache"]]
     records, operations = settings["records"], settings["operations"]
     tasks = []
@@ -137,7 +142,7 @@ def ycsb_tasks(config):
                 for workload in settings["workloads"]:
                     load = Item(f"{workload}/load", JVM + records * YCSB_INSERT[database])
                     run = Item(f"{workload}/run", JVM + operations * YCSB_OPERATION[database].get(
-                        workload, sum(YCSB_OPERATION[database].values()) / 6))
+                        workload, sum(YCSB_OPERATION[database].values()) / len(YCSB_OPERATION[database])))
                     base = f"YCSB · rep {repetition}/{settings['repetitions']} · {LABELS[database]} · {workload}"
                     args = {"database": database, "workload": workload, "repetition": repetition}
                     if cache == "warm":
@@ -234,6 +239,9 @@ def dblp_tasks(config, documents, params_cached):
                                       {"database": database, "query": query, "variant": variant,
                                        "repetition": repetition},
                                       [Item(f"cold/{query}/{variant}", cost + 0.5)], CLIENT))
+    if config.get("include_postgres"):
+        tasks.append(Task("dblp", "DBLP · PostgreSQL (load and benchmark)", "postgres_dblp", {},
+                          overhead=START_DATABASE + max(20, total(tasks) / len(databases) / 2)))
     tasks.append(Task("dblp", "DBLP · report", "report", {}, overhead=REPORT))
     return tasks
 

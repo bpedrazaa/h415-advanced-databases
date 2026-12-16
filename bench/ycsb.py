@@ -32,8 +32,10 @@ from dblp import common
 
 YCSB_HOME = common.ROOT_DIR / "YCSB-0.17.0"
 CONF_DIR = common.ROOT_DIR / "conf"
-DATABASES = ("mongodb", "couchdb")
+DATABASES = ("mongodb", "couchdb", "postgres")
 DEFAULT_WORKLOADS = ("workloada", "workloadb", "workloadc", "workloadd", "workloade", "workloadf")
+JDBC_LIB = Path("/opt/ycsb-jdbc/lib")
+POSTGRES_SCHEMA = "ycsb_benchmark"
 EXPORTER = "site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter"
 STATUS = re.compile(r" \d+ sec: (\d+) operations")
 
@@ -61,6 +63,16 @@ def read_properties(path):
 def network_overrides(database):
     """Connection properties pointing to the databases on the Docker network
     instead of localhost; everything else comes from conf/<database>.properties."""
+    if database == "postgres":
+        user, password = common.credentials("POSTGRES_USER", "POSTGRES_PASSWORD")
+        host = os.environ.get("POSTGRES_HOST", "postgres:5432")
+        return {
+            "db.driver": "org.postgresql.Driver",
+            "db.url": f"jdbc:postgresql://{host}/postgres?currentSchema={POSTGRES_SCHEMA}",
+            "db.user": user,
+            "db.passwd": password,
+            "db.batchsize": "0",
+        }
     properties = read_properties(CONF_DIR / f"{database}.properties")
     if database == "mongodb":
         host = os.environ.get("MONGO_HOST", "mongodb:27017")
@@ -78,6 +90,19 @@ def resolve_workload(name):
 
 def reset_database(database):
     """Empties the benchmark database (drops it, or deletes and creates it)."""
+    if database == "postgres":
+        import psycopg
+
+        host, _, port = os.environ.get("POSTGRES_HOST", "postgres:5432").partition(":")
+        user, password = common.credentials("POSTGRES_USER", "POSTGRES_PASSWORD")
+        with psycopg.connect(host=host, port=int(port or 5432), dbname="postgres",
+                             user=user, password=password) as connection:
+            connection.execute(f"CREATE SCHEMA IF NOT EXISTS {POSTGRES_SCHEMA}")
+            fields = ", ".join(f"field{index} TEXT" for index in range(10))
+            connection.execute(f"CREATE TABLE IF NOT EXISTS {POSTGRES_SCHEMA}.usertable "
+                               f"(ycsb_key VARCHAR(255) PRIMARY KEY, {fields})")
+            connection.execute(f"TRUNCATE {POSTGRES_SCHEMA}.usertable")
+        return
     properties = read_properties(CONF_DIR / f"{database}.properties")
     if database == "mongodb":
         name = properties.get("mongodb.database", "ycsb")
@@ -99,12 +124,22 @@ def run_ycsb(phase, database, workload, prefix, records, operations, threads):
     The network overrides go through a properties file, not -p: bin/ycsb.sh
     prints its command line, and the MongoDB URL holds the credentials.
     """
-    with tempfile.NamedTemporaryFile("w", suffix=".properties") as overrides:
-        overrides.write("".join(f"{k}={v}\n" for k, v in network_overrides(database).items()))
+    with tempfile.NamedTemporaryFile("w", suffix=".properties", encoding="utf-8") as overrides:
+        properties = network_overrides(database)
+        if database == "postgres":
+            properties = {key: value.replace(chr(92), chr(92) * 2).replace(" ", chr(92) + " ")
+                          for key, value in properties.items()}
+        overrides.write("".join(f"{key}={value}\n" for key, value in properties.items()))
         overrides.flush()
-        command = [str(YCSB_HOME / "bin" / "ycsb.sh"), phase, database, "-s",
-                   "-P", str(workload), "-P", str(CONF_DIR / f"{database}.properties"),
-                   "-P", overrides.name,
+        if database == "postgres":
+            command = ["java", "-cp", str(JDBC_LIB / "*"), "site.ycsb.Client",
+                       "-db", "site.ycsb.db.JdbcDBClient", "-load" if phase == "load" else "-t"]
+        else:
+            command = [str(YCSB_HOME / "bin" / "ycsb.sh"), phase, database]
+        command += ["-s", "-P", str(workload)]
+        if database != "postgres":
+            command += ["-P", str(CONF_DIR / f"{database}.properties")]
+        command += ["-P", overrides.name,
                    "-p", f"recordcount={records}", "-p", f"operationcount={operations}",
                    "-threads", str(threads),
                    "-p", f"exporter={EXPORTER}", "-p", f"exportfile={prefix}.json"]

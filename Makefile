@@ -33,8 +33,6 @@ scaling-run:
 	@for size in 1k 10k 100k 1m; do \
 		uv run bench run custom --config bench/presets/sizes/$$size.toml --yes || exit 1; \
 		dblp=$$(ls -dt results/*_dblp | head -1); \
-		uv run bench postgres --config bench/presets/sizes/$$size.toml \
-			--run-dir "$$dblp" || exit 1; \
 		stamp=$$(basename "$$dblp" _dblp); \
 		mv "results/$${stamp}_ycsb" "results/$${stamp}_dblp" "results/$${stamp}_report" \
 			"results/$(MACHINE)/" || exit 1; \

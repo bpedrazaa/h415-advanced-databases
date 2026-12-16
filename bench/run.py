@@ -69,18 +69,20 @@ class Runner:
 
     def start_only(self, database):
         """Starts one database and stops the other (they share their CPUs)."""
-        others = [db for db in docker.DATABASES if db != database]
-        self.run(docker.compose("stop", *others))
-        self.run(docker.compose("up", "-d", "--wait", "--wait-timeout", "600", database))
+        others = [db for db in (*docker.DATABASES, "postgres") if db != database]
+        self.run(docker.compose("--profile", "postgres", "stop", *others))
+        self.run(docker.compose("--profile", "postgres", "up", "-d", "--wait",
+                                "--wait-timeout", "600", database))
 
     def restart(self, database, drop_caches):
         """Restarts a database before a cold measurement: its own caches are
         empty; with drop_caches, the page cache of the kernel too (a restart
         alone leaves the files of the database in it)."""
-        self.run(docker.compose("stop", database))
+        self.run(docker.compose("--profile", "postgres", "stop", database))
         if drop_caches:
             self.run(docker.drop_caches_command())
-        self.run(docker.compose("up", "-d", "--wait", "--wait-timeout", "600", database))
+        self.run(docker.compose("--profile", "postgres", "up", "-d", "--wait",
+                                "--wait-timeout", "600", database))
 
     def client(self, *args, capture=False):
         return self.run(docker.compose("run", "--rm", "-e", "BENCH_PROGRESS=1", "client", *args),
@@ -163,6 +165,8 @@ class Session:
             if part == "ycsb":
                 settings = self.config["ycsb"]
                 runner.write_meta(self.config, {
+                    "databases": " ".join([*self.config["run"]["databases"]]
+                                          + (["postgres"] if self.config.get("include_postgres") else [])),
                     "workloads": " ".join(settings["workloads"]), "records": settings["records"],
                     "operations": settings["operations"], "threads": settings["threads"],
                     "repetitions": settings["repetitions"], "cache": settings["cache"],
@@ -257,6 +261,11 @@ class Session:
             results.write(database=database, workload="ingest", variant="bulk", phase="ingest",
                           repetition=1, metric=metric, value=value, unit=unit)
 
+    def postgres_dblp(self, runner, task):
+        from bench import postgres_run
+
+        postgres_run.main(["--config", self.config["source"], "--run-dir", str(runner.dir)])
+
     def report(self, runner, task):
         """The report of the run so far (written again after each part)."""
         from bench import analyze
@@ -266,7 +275,7 @@ class Session:
 
 
 ACTIONS = {name: getattr(Session, name) for name in
-           ("start", "restart", "ycsb", "load", "params", "dblp", "cold", "ingest", "report")}
+           ("start", "restart", "ycsb", "load", "params", "dblp", "cold", "ingest", "postgres_dblp", "report")}
 ACTIONS["ycsb_phase"] = Session.ycsb
 
 

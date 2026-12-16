@@ -29,4 +29,13 @@ ENV PATH=/opt/venv/bin:$PATH
 RUN mkdir -p /home/ubuntu/.m2 && chown ubuntu:ubuntu /home/ubuntu/.m2
 ENV HOME=/home/ubuntu
 
+# Pin the official YCSB JDBC distribution and PostgreSQL JDBC driver.
+RUN mkdir /opt/ycsb-jdbc \
+    && curl -fsSL --retry 3 https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-jdbc-binding-0.17.0.tar.gz -o /tmp/ycsb-jdbc.tar.gz \
+    && echo '8e71fd407412de794b1f1bb7d219d454a49e96193a647f072020ec607d074995  /tmp/ycsb-jdbc.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/ycsb-jdbc.tar.gz --strip-components=1 -C /opt/ycsb-jdbc \
+    && rm /tmp/ycsb-jdbc.tar.gz \
+    && curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.9/postgresql-42.7.9.jar -o /opt/ycsb-jdbc/lib/postgresql.jar \
+    && echo '88f1fc3992e80ec3b048f798030e9a014aa4783c40afb56d3e7a87ee0adf166f  /opt/ycsb-jdbc/lib/postgresql.jar' | sha256sum -c -
+
 WORKDIR /bench

@@ -6,10 +6,10 @@
 parts = ["ycsb", "dblp"]
 
 [ycsb]
-workloads = ["workloada", "workloadc"]
+workloads = ["workloada", "workloadb", "workloadc", "workloadd", "workloade", "workloadf"]
 records = 1000
 operations = 100000
-repetitions = 3
+repetitions = 1
 cache = "warm"
 
 [dblp]
@@ -17,6 +17,8 @@ dataset = "sample"
 sample_size = 1000
 queries = []
 steps = ["prepare", "build", "index"]
-repetitions = 3
-write_repetitions = 3
+repetitions = 1
+write_repetitions = 1
+scan_repetitions = 1
+cold_repetitions = 1
 compaction = false

@@ -215,7 +215,10 @@ def show_plan(config, tasks):
     table.add_column(style="bold")
     table.add_column()
     run, ycsb, dblp = config["run"], config["ycsb"], config["dblp"]
-    table.add_row("Databases", ", ".join(run["databases"]) + ("  (one at a time)"))
+    databases = list(run["databases"])
+    if config.get("include_postgres"):
+        databases.append("postgres")
+    table.add_row("Databases", ", ".join(databases) + "  (one at a time)")
     if "ycsb" in run["parts"]:
         table.add_row("YCSB", f"{len(ycsb['workloads'])} workloads, {ycsb['records']:,} records, "
                               f"{ycsb['operations']:,} operations, {ycsb['threads']} thread(s), "
@@ -254,6 +257,9 @@ def execute(config, tasks, name=None):
     except SystemExit:
         tracker.close("failed")
         raise
+    finally:
+        if config.get("include_postgres"):
+            docker.run(docker.compose("--profile", "postgres", "stop", "postgres"), check=False)
     tracker.close("finished")
     for runner in session.runners.values():
         console.print(f"Results: {runner.dir}")
@@ -267,6 +273,7 @@ def cmd_run(args):
         config = configs.load(args.mode, args.config)
     except configs.ConfigError as e:
         common.die(str(e))
+    config["include_postgres"] = args.mode == "custom" and not args.without_postgres
     preflight(image=True, config=config)
     documents, params_cached = data_size(config)
     tasks = plan.build(config, documents, params_cached)
@@ -278,6 +285,12 @@ def cmd_run(args):
             common.die("not a terminal: add --yes to start without confirmation")
         if input("Start? [y/N] ").strip().lower() not in ("y", "yes", "o", "oui"):
             return
+    if config["include_postgres"] and "ycsb" in config["run"]["parts"]:
+        jdbc_check = docker.compose("run", "--rm", "-T", "client", "test",
+                                    "-r", "/opt/ycsb-jdbc/lib/postgresql.jar")
+        if docker.run(jdbc_check, check=False).returncode:
+            common.log("Building the benchmark client with the PostgreSQL JDBC binding...")
+            stream(docker.compose("--profile", "client", "build", "client"))
     execute(config, tasks)
 
 
@@ -321,6 +334,12 @@ def cmd_postgres(args):
 
 
 def main(argv=None):
+    if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+        # Rich may render Unicode verdict icons to an older Windows code page.
+        sys.stdout.reconfigure(errors="replace")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["custom"]:
+        argv.insert(0, "run")
     parser = argparse.ArgumentParser(prog="bench", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -336,6 +355,8 @@ def main(argv=None):
     run.add_argument("--config", help="custom: the settings file (default: custom.toml)")
     run.add_argument("--yes", action="store_true", help="start without confirmation")
     run.add_argument("--plan", action="store_true", help="show the plan and its duration only")
+    run.add_argument("--without-postgres", action="store_true",
+                     help="custom: run only the selected document databases")
     postgres = commands.add_parser("postgres", help="PostgreSQL baseline of one size, "
                                                     "into a DBLP run directory")
     postgres.add_argument("--config", required=True, help="settings file of the point")

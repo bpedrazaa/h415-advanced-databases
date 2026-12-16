@@ -655,10 +655,15 @@ their CPUs), loads the sample into `dblp_sample`, runs the steps of the
 config in the benchmark client with the same parameters, repetitions and
 result checks, and appends its rows to the `results.csv` of that DBLP run.
 One point of the scaling series therefore keeps the three databases together,
-and `analysis/scaling.py` plots them in the same panels. `bench run` is
-unchanged: it still measures MongoDB and CouchDB only. Upstream YCSB 0.17.0
-does ship a `jdbc` binding and a `postgrenosql` one, but neither is vendored
-here, so part A compares the two document stores.
+and `analysis/scaling.py` plots them in the same panels.
+
+`uv run bench run custom` includes PostgreSQL in both selected parts by default.
+YCSB uses the JDBC binding and the PostgreSQL driver from the client image.
+DBLP uses the same PostgreSQL baseline described above. Use
+`--without-postgres` for the document stores alone, or `bench postgres` to
+add the DBLP baseline to an existing DBLP run. The standard DBLP baseline
+covers the warm DBLP steps. The per-run comparison report focuses on the
+two document stores. Raw CSVs and the scaling analysis include all three engines.
 
 ## The scaling series
 
@@ -687,8 +692,6 @@ One size, for a smoke test:
 
 ```bash
 uv run bench run custom --config bench/presets/sizes/1k.toml --yes
-uv run bench postgres --config bench/presets/sizes/1k.toml \
-    --run-dir "$(ls -dt results/*_dblp | head -1)"
 uv run python3 analysis/scaling.py --results results
 ```
 

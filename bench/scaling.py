@@ -9,18 +9,33 @@ fits, points and chart in a timestamped scaling directory there.
 """
 
 import argparse
+import os
 import socket
 import subprocess
 import sys
 from pathlib import Path
 
+from bench import samples
 from dblp import common
 
 SIZES = ("1k", "10k", "100k", "1m")
 
+FINAL_RESOURCES = {
+    "DB_CPUSET": "4-5",
+    "CLIENT_CPUSET": "6-7",
+    "DB_MEMORY": "4096m",
+    "CLIENT_MEMORY": "2048m",
+    "MONGO_CACHE_GB": "1.5",
+}
 
-def run(command):
-    return subprocess.run(command, cwd=common.ROOT_DIR).returncode
+
+def run(command, env=None):
+    return subprocess.run(command, cwd=common.ROOT_DIR, env=env).returncode
+
+
+def final_environment():
+    """The final resource profile, overriding the environment and docker/.env."""
+    return {**os.environ, **FINAL_RESOURCES}
 
 
 def file_new_run(results, machine_dir):
@@ -55,10 +70,16 @@ def main(argv=None):
     machine_dir.mkdir(parents=True, exist_ok=True)
 
     if args.run:
+        try:
+            samples.ensure_all()
+        except samples.SampleError as e:
+            common.die(str(e))
+        environment = final_environment()
         for size in SIZES:
             common.log(f"Scaling point {size}: running")
             code = run([sys.executable, "-m", "bench.cli", "run", "custom",
-                        "--config", f"bench/presets/sizes/{size}.toml", "--yes"])
+                        "--config", f"bench/presets/sizes/{size}.toml", "--yes"],
+                       env=environment)
             if code:
                 common.die(f"scaling point {size} failed")
             file_new_run(results, machine_dir)

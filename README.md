@@ -335,6 +335,10 @@ uv run bench run custom --config bench/presets/sizes/1k.toml --yes
 uv run python3 analysis/scaling.py --results results
 ```
 
+This direct command runs the preset without the final resource profile or the
+fixed-sample verification of `bench scaling --run`. Use `bench scaling --run`
+for the official series.
+
 ## Results
 
 A run writes `results/<date>_ycsb/`, `results/<date>_dblp/` and its report

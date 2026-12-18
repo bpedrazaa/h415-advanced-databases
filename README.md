@@ -93,12 +93,11 @@ advanced-databases/
 ```
 
 `dblp.xml.gz` and `dblp.dtd` stay outside the repository, in `DBLP_DIR`. The
-generated JSON Lines file is written there too. The Typst report and the
-presentation are separate repositories outside this repository.
+generated JSON Lines file is written there too.
 
 The detailed methodology and the explanation of every field of the generated
-report live in `report.html` (section "How to read this report") and in the
-Typst report. This README is the runbook.
+report live in `report.html` (section "How to read this report"). This README
+is the runbook.
 
 ## Commands
 
@@ -351,10 +350,6 @@ CouchDB does not get a PostgreSQL column. The raw material stays in the run dire
 `plans-mongodb.json`, `plans-couchdb.json`, `plans-postgres.json`, the YCSB
 exports and the load and verification outputs. `results/` is not cleaned
 automatically; `dev-` and smoke directories are not measurements.
-
-The Typst report and the presentation are separate deliverables outside this
-repository. The command `bench analyze` writes the generated report described
-here; it does not edit those files.
 
 ## Configuration and environment
 

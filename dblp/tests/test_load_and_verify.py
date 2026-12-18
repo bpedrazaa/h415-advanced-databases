@@ -96,6 +96,10 @@ def test_compare_counts():
     assert next(r for r in rows if r["check"] == "year: float") == {
         "check": "year: float", "manifest": 0, "mongodb": 0, "couchdb": 1}
 
+    rows, ok = verify_load.compare_counts(manifest, {"mongodb": good, "postgres": good})
+    assert ok
+    assert next(r for r in rows if r["check"] == "total")["postgres"] == 3
+
 
 def test_compare_samples():
     source = {"a": {"_id": "a", "year": 2020}, "b": {"_id": "b", "year": 2021}}

@@ -3,17 +3,17 @@
     uv run bench setup                 check Docker, create docker/.env, build the client
                                        image and YCSB, start the databases
     uv run bench data                  dblp.xml.gz -> dblp.xml -> dblp.jsonl (in DBLP_DIR, once)
-    uv run bench load [--sample [N]]   DBLP data into both databases if missing, verified
-    uv run bench run test              every step on reduced data (~15 min): does it work?
-    uv run bench run normal            the complete benchmark (~10 h)
+    uv run bench load [--sample [N]]   DBLP data into all databases if missing, verified
+    uv run bench run test              every step on reduced data (~18 min): does it work?
+    uv run bench run normal            the complete benchmark (~11 h 20 min)
     uv run bench run custom [--config FILE]
                                        your settings (custom.toml, see custom.example.toml)
-    uv run bench postgres --config FILE --run-dir DIR
-                                       the PostgreSQL baseline of one size, into a DBLP run
+    uv run bench scaling [--run]       the four sizes, then the scaling analysis;
+                                       without --run only the analysis
     uv run bench status                progress of the run in progress (another terminal)
     uv run bench analyze [RUN] [--open]
-                                       the report of a run: can it be used, MongoDB vs
-                                       CouchDB at a glance, findings, tables, charts,
+                                       the report of a run: can it be used, the measured
+                                       systems at a glance, findings, tables, charts,
                                        Excel and CSV export (asks which run if omitted)
     uv run bench test                  unit tests of the code (no database, < 1 s);
                                        not the test mode of the benchmark (`run test`)
@@ -65,8 +65,8 @@ def credentials_from_conf():
     couch = read_properties(CONF_DIR / "couchdb.properties")
     return {"MONGO_INITDB_ROOT_USERNAME": user, "MONGO_INITDB_ROOT_PASSWORD": password,
             "COUCHDB_USER": couch["couchdb.username"], "COUCHDB_PASSWORD": couch["couchdb.password"],
-            # The PostgreSQL baseline is started on demand: its credentials are
-            # generated with the others.
+            # PostgreSQL is the relational baseline of both parts; its
+            # credentials are generated with the others.
             "POSTGRES_USER": "dblp", "POSTGRES_PASSWORD": secrets.token_hex(16)}
 
 
@@ -104,7 +104,8 @@ def cmd_setup(args):
     common.log("Building the benchmark client image...")
     stream(docker.compose("--profile", "client", "build", "client"))
     common.log("Starting the databases...")
-    stream(docker.compose("up", "-d", "--wait", "--wait-timeout", "300", *docker.DATABASES))
+    stream(docker.compose("--profile", "postgres", "up", "-d", "--wait", "--wait-timeout", "300",
+                          *docker.DATABASES, "postgres"))
     # CouchDB runs as a single node but does not create its system databases.
     env = docker.read_env_file()
     for name in ("_users", "_replicator"):
@@ -217,10 +218,7 @@ def show_plan(config, tasks):
     table.add_column(style="bold")
     table.add_column()
     run, ycsb, dblp = config["run"], config["ycsb"], config["dblp"]
-    databases = list(run["databases"])
-    if config.get("include_postgres"):
-        databases.append("postgres")
-    table.add_row("Databases", ", ".join(databases) + "  (one at a time)")
+    table.add_row("Databases", ", ".join(run["databases"]) + "  (one at a time)")
     if "ycsb" in run["parts"]:
         table.add_row("YCSB", f"{len(ycsb['workloads'])} workloads, {ycsb['records']:,} records, "
                               f"{ycsb['operations']:,} operations, {ycsb['threads']} thread(s), "
@@ -259,9 +257,6 @@ def execute(config, tasks, name=None):
     except SystemExit:
         tracker.close("failed")
         raise
-    finally:
-        if config.get("include_postgres"):
-            docker.run(docker.compose("--profile", "postgres", "stop", "postgres"), check=False)
     tracker.close("finished")
     for runner in session.runners.values():
         console.print(f"Results: {runner.dir}")
@@ -275,7 +270,6 @@ def cmd_run(args):
         config = configs.load(args.mode, args.config)
     except configs.ConfigError as e:
         common.die(str(e))
-    config["include_postgres"] = args.mode == "custom" and not args.without_postgres
     preflight(image=True, config=config)
     documents, params_cached = data_size(config)
     tasks = plan.build(config, documents, params_cached)
@@ -287,7 +281,7 @@ def cmd_run(args):
             common.die("not a terminal: add --yes to start without confirmation")
         if input("Start? [y/N] ").strip().lower() not in ("y", "yes", "o", "oui"):
             return
-    if config["include_postgres"] and "ycsb" in config["run"]["parts"]:
+    if "postgres" in config["run"]["databases"] and "ycsb" in config["run"]["parts"]:
         postgres_check = docker.compose("run", "--rm", "-T", "client", "test",
                                         "-r", "/opt/ycsb-postgresql/lib/postgresql.jar")
         if docker.run(postgres_check, check=False).returncode:
@@ -330,9 +324,12 @@ def cmd_test(args):
                             cwd=common.ROOT_DIR).returncode)
 
 
-def cmd_postgres(args):
-    from bench import postgres_run
-    sys.exit(postgres_run.main(["--config", args.config, "--run-dir", args.run_dir]))
+def cmd_scaling(args):
+    from bench import scaling
+    argv = ["--machine", args.machine] if args.machine else []
+    if args.run:
+        argv.append("--run")
+    sys.exit(scaling.main(argv))
 
 
 def main(argv=None):
@@ -348,7 +345,7 @@ def main(argv=None):
     commands.add_parser("setup", help="check Docker, docker/.env, client image, YCSB, databases")
     data = commands.add_parser("data", help="dblp.xml.gz -> dblp.xml -> dblp.jsonl")
     data.add_argument("--force", action="store_true", help="convert again")
-    load = commands.add_parser("load", help="DBLP data into both databases, if missing")
+    load = commands.add_parser("load", help="DBLP data into all databases, if missing")
     load.add_argument("--sample", type=int, nargs="?", const=100_000, metavar="N",
                       help="a random sample of N documents (default 100,000), database dblp_sample")
     load.add_argument("--force", action="store_true", help="empty the target and load it again")
@@ -357,13 +354,10 @@ def main(argv=None):
     run.add_argument("--config", help="custom: the settings file (default: custom.toml)")
     run.add_argument("--yes", action="store_true", help="start without confirmation")
     run.add_argument("--plan", action="store_true", help="show the plan and its duration only")
-    run.add_argument("--without-postgres", action="store_true",
-                     help="custom: run only the selected document databases")
-    postgres = commands.add_parser("postgres", help="PostgreSQL baseline of one size, "
-                                                    "into a DBLP run directory")
-    postgres.add_argument("--config", required=True, help="settings file of the point")
-    postgres.add_argument("--run-dir", required=True,
-                          help="the _dblp run directory of that point")
+    scaling = commands.add_parser("scaling", help="the four-size series and its analysis")
+    scaling.add_argument("--run", action="store_true",
+                         help="run the four size presets before the analysis")
+    scaling.add_argument("--machine", help="results directory name (default: this host)")
     commands.add_parser("status", help="progress of the run in progress")
     analyze = commands.add_parser("analyze", aliases=["report"],
                                   help="the report of a run, with Excel and CSV export")
@@ -375,8 +369,8 @@ def main(argv=None):
     test.add_argument("pytest", nargs="*", help="pytest options")
     args = parser.parse_args(argv)
     {"setup": cmd_setup, "data": cmd_data, "load": cmd_load, "run": cmd_run,
-     "status": cmd_status, "analyze": cmd_analyze, "report": cmd_analyze,
-     "test": cmd_test, "postgres": cmd_postgres}[args.command](args)
+     "scaling": cmd_scaling, "status": cmd_status, "analyze": cmd_analyze,
+     "report": cmd_analyze, "test": cmd_test}[args.command](args)
 
 
 if __name__ == "__main__":

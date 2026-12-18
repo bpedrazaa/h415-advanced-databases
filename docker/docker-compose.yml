@@ -68,8 +68,8 @@ services:
 
   postgres:
     <<: *database
-    # The relational baseline of part B. Not started by a plain "up": it is
-    # not one of the databases of `bench run`.
+    # The relational baseline of both parts. The profile keeps it out of a
+    # plain "up"; the runner starts it explicitly when it is selected.
     #   docker compose --profile postgres up -d --wait postgres
     profiles: ["postgres"]
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73

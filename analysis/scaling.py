@@ -28,7 +28,7 @@ from bench import output, report  # noqa: E402
 SIZES_CONFIG = "bench/presets/sizes/"
 PARTS = ("ycsb", "dblp")
 DATABASES = ("mongodb", "couchdb", "postgres")
-LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL"}
+LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL (baseline)"}
 # Slots 1-3 of the same validated categorical palette (blue, orange, green).
 COLORS = {"mongodb": "#2a78d6", "couchdb": "#eb6834", "postgres": "#2f9e44"}
 COLUMNS = ("series", "part", "database", "size", "n", "variant", "median", "unit")

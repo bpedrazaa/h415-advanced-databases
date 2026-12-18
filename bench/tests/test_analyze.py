@@ -66,7 +66,7 @@ def test_single_measurements_and_ties():
     assert single.winner == "couchdb" and single.consistency == "single measurement"
     tie = analyze.compare("dblp_index", "q", "q", "ms", {"mongodb": {"0": [100.0]},
                                                          "couchdb": {"0": [103.0]}})
-    assert tie.winner == "" and analyze.result_text(tie).startswith("about equal")
+    assert tie.winner == "" and analyze.result_text(tie).startswith("top two about equal")
     alone = analyze.compare("dblp_index", "q", "q", "ms", {"mongodb": {"0": [1.0]}})
     assert alone.ratio is None and analyze.result_text(alone) == "–"
 
@@ -166,3 +166,57 @@ def test_report_and_exports_are_written(tmp_path):
     book = load_workbook(out / "r.xlsx")
     assert book.sheetnames == ["Read me", "At a glance", "Statistics", "Measurements", "Conditions"]
     assert book["Measurements"].cell(2, 14).value == 900  # numbers stay numbers
+
+
+def test_three_systems_are_compared_and_reported(tmp_path):
+    rows = ycsb_rows({"mongodb": [900, 950, 1000], "couchdb": [300, 320, 340],
+                      "postgres": [600, 620, 650]})
+    meta = {**GOOD, "databases": "mongodb couchdb postgres",
+            "workloads": "workloada", "records": 1000}
+    run = analyze.run_of("r", [make_part(tmp_path, "r_ycsb", "ycsb", meta, rows)])
+    analysis = analyze.write(run, charts=False)
+    comparison = analysis.comparisons[0]
+    assert comparison.winner == "mongodb" and comparison.runner_up == "postgres"
+    assert set(comparison.values) == {"mongodb", "couchdb", "postgres"}
+    html = (tmp_path / "r_report" / "report.html").read_text(encoding="utf-8")
+    assert "PostgreSQL (baseline)" in html
+    assert "MongoDB, CouchDB and PostgreSQL" in html
+    with open(tmp_path / "r_report" / "data" / "comparison.csv", encoding="utf-8") as f:
+        compared = list(csv.DictReader(f))
+    assert compared[0]["postgres"] and compared[0]["runner_up"] == "postgres"
+
+
+def test_general_comparison_with_three_measures():
+    c = analyze.compare("ycsb_run", "a", "a", "ms",
+                        {"mongodb": {"0": [1.0]}, "couchdb": {"0": [2.0]},
+                         "postgres": {"0": [4.0]}})
+    assert c.winner == "mongodb" and c.runner_up == "couchdb"
+    assert c.ratio == 2.0
+    assert c.consistency == "single measurement"
+    assert c.detail == "1 measurement each"
+
+
+def test_noindex_keeps_the_databases_that_have_the_variant():
+    rows = dblp_rows({("mongodb", "noindex"): {"0": [50.0]},
+                      ("postgres", "noindex"): {"0": [40.0]},
+                      ("mongodb", "index"): {"0": [1.0]},
+                      ("postgres", "index"): {"0": [2.0]},
+                      ("couchdb", "view"): {"0": [20.0]}}, query="per_year")
+    rows = [{**r, "run": "x", "part": "dblp", "operation": "", "unit": "ms"} for r in rows]
+    comparisons = analyze.dblp_comparisons(rows, {}, {})
+    noindex = next(c for c in comparisons if c.group == "dblp_noindex")
+    assert noindex.values == {"mongodb": 50.0, "postgres": 40.0}
+    assert "couchdb" not in noindex.values
+
+
+def test_a_two_database_report_does_not_claim_postgres(tmp_path):
+    rows = ycsb_rows({"mongodb": [900, 950, 1000], "couchdb": [300, 320, 340]})
+    meta = {**GOOD, "workloads": "workloada", "records": 1000}
+    run = analyze.run_of("r", [make_part(tmp_path, "r_ycsb", "ycsb", meta, rows)])
+    analyze.write(run, charts=False)
+    html = (tmp_path / "r_report" / "report.html").read_text(encoding="utf-8")
+    assert "MongoDB and CouchDB: run r" in html
+    assert "MongoDB, CouchDB and PostgreSQL" not in html
+    with open(tmp_path / "r_report" / "data" / "comparison.csv", encoding="utf-8") as f:
+        header = next(csv.reader(f))
+    assert "postgres" not in header

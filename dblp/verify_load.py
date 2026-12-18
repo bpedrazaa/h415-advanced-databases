@@ -1,19 +1,22 @@
 """Checks that the DBLP documents were loaded completely and identically.
 
-    python3 dblp/verify_load.py [--jsonl FILE] [--mongo-database dblp]
-                                [--collection publications] [--couchdb-database dblp]
+    python3 dblp/verify_load.py [--jsonl FILE] [--databases "mongodb couchdb postgres"]
+                                [--mongo-database dblp] [--collection publications]
+                                [--couchdb-database dblp] [--postgres-database dblp]
+                                [--postgres-table publications]
                                 [--sample-size 1000] [--seed 415]
 
-1. Counts: the total and the number of documents of each type, in MongoDB
-   and in CouchDB, must equal the manifest of the JSON Lines file; year must
-   be an integer (or absent) in both databases.
+1. Counts: the total and the number of documents of each type, in the
+   selected databases, must equal the manifest of the JSON Lines file; year
+   must be an integer (or absent) in the selected databases.
 2. Content: --sample-size keys are drawn from the JSON Lines file with a
-   fixed seed; each document must be identical, field by field, in the file,
-   in MongoDB and in CouchDB (the CouchDB revision _rev excepted).
+   fixed seed; each document must be identical, field by field, in the file
+   and in the selected databases (the CouchDB revision _rev excepted).
 
 MongoDB counts are computed by the server (aggregation). CouchDB has no
 index to count by type yet, so every document is read through _all_docs,
-which takes a few minutes on the complete file.
+which takes a few minutes on the complete file. PostgreSQL counts and sample
+use the hybrid `publications` table.
 
 Results: results/dblp/<date>_verify/ (meta.txt, verify.json). The exit
 status is 1 if anything differs.
@@ -27,6 +30,7 @@ from collections import Counter
 from pathlib import Path
 
 import common
+import load_postgres
 
 DEFAULT_SEED = 415
 PAGE_SIZE = 10_000
@@ -128,6 +132,24 @@ def couchdb_documents(couch, database, keys):
     return documents
 
 
+def postgres_counts(database, table):
+    with load_postgres.connection(database) as connection:
+        type_rows = connection.execute(
+            f"SELECT type, count(*) FROM {table} GROUP BY type").fetchall()
+        absent, present = connection.execute(
+            f"SELECT count(*) FILTER (WHERE year IS NULL), "
+            f"count(*) FILTER (WHERE year IS NOT NULL) FROM {table}").fetchone()
+    return Counter({kind: n for kind, n in type_rows}), Counter(
+        {"absent": absent, "integer": present})
+
+
+def postgres_documents(database, table, keys):
+    with load_postgres.connection(database) as connection:
+        rows = connection.execute(
+            f"SELECT id, doc FROM {table} WHERE id = ANY(%s)", (keys,)).fetchall()
+    return {row[0]: row[1] for row in rows}
+
+
 def compare_counts(manifest, counts):
     """Rows of the count table, and whether every database matches."""
     expected = {
@@ -170,9 +192,13 @@ def parse_args(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--jsonl", type=Path,
                         help=f"JSON Lines file (default: $DBLP_DIR/{common.JSONL_NAME})")
+    parser.add_argument("--databases", default="mongodb couchdb postgres",
+                        help="databases to verify (default: mongodb couchdb postgres)")
     parser.add_argument("--mongo-database", default="dblp", help="default: dblp")
     parser.add_argument("--collection", default="publications", help="default: publications")
     parser.add_argument("--couchdb-database", default="dblp", help="default: dblp")
+    parser.add_argument("--postgres-database", default="dblp", help="default: dblp")
+    parser.add_argument("--postgres-table", default="publications", help="default: publications")
     parser.add_argument("--sample-size", type=int, default=1000, help="default: 1000")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
                         help=f"seed of the sample (default: {DEFAULT_SEED})")
@@ -186,9 +212,10 @@ def main(argv=None):
     jsonl = (args.jsonl or common.dblp_dir() / common.JSONL_NAME).resolve()
     manifest = common.load_manifest(jsonl)
     common.check_docker_network()
-    couch = common.CouchDB()
+    databases = args.databases.split()
+    couch = common.CouchDB() if "couchdb" in databases else None
     output = common.new_results_dir("verify", args.output)
-    common.write_meta(output / "meta.txt", {
+    meta = {
         "date": common.now_iso(),
         "part": "dblp",
         "phase": "verify",
@@ -197,26 +224,39 @@ def main(argv=None):
         "documents": manifest["total"],
         "mongodb_target": f"{args.mongo_database}.{args.collection}",
         "couchdb_target": args.couchdb_database,
+        "postgres_target": f"{args.postgres_database}.{args.postgres_table}",
         "sample_size": args.sample_size,
         "seed": args.seed,
-        "couchdb_version": couch.version(),
         **common.common_meta(),
-    })
+    }
+    if couch:
+        meta["couchdb_version"] = couch.version()
+    common.write_meta(output / "meta.txt", meta)
 
-    common.log("Counting the documents in MongoDB...")
-    counts = {"mongodb": mongodb_counts(args.mongo_database, args.collection)}
-    common.log("Counting the documents in CouchDB (reads every document)...")
-    counts["couchdb"] = couchdb_counts(couch, args.couchdb_database)
+    counts = {}
+    if "mongodb" in databases:
+        common.log("Counting the documents in MongoDB...")
+        counts["mongodb"] = mongodb_counts(args.mongo_database, args.collection)
+    if "couchdb" in databases:
+        common.log("Counting the documents in CouchDB (reads every document)...")
+        counts["couchdb"] = couchdb_counts(couch, args.couchdb_database)
+    if "postgres" in databases:
+        common.log("Counting the documents in PostgreSQL...")
+        counts["postgres"] = postgres_counts(args.postgres_database, args.postgres_table)
     count_rows, counts_ok = compare_counts(manifest, counts)
 
     common.log(f"Comparing {args.sample_size} documents drawn with seed {args.seed}...")
     source = sample_documents(jsonl, manifest["total"], args.sample_size, args.seed)
     keys = list(source)
-    loaded = {
-        "mongodb": {d["_id"]: d for d in common.mongoexport_documents(
-            args.mongo_database, args.collection, {"_id": {"$in": keys}})},
-        "couchdb": couchdb_documents(couch, args.couchdb_database, keys),
-    }
+    loaded = {}
+    if "mongodb" in databases:
+        loaded["mongodb"] = {d["_id"]: d for d in common.mongoexport_documents(
+            args.mongo_database, args.collection, {"_id": {"$in": keys}})}
+    if "couchdb" in databases:
+        loaded["couchdb"] = couchdb_documents(couch, args.couchdb_database, keys)
+    if "postgres" in databases:
+        loaded["postgres"] = postgres_documents(
+            args.postgres_database, args.postgres_table, keys)
     samples = compare_samples(source, loaded)
     samples_ok = all(not r["missing"] and not r["different"] for r in samples.values())
 
@@ -225,11 +265,13 @@ def main(argv=None):
         "sample": {"size": len(source), "seed": args.seed, **samples}, "sample_ok": samples_ok,
     })
 
-    print(f"\n{'check':<24}{'manifest':>12}{'MongoDB':>12}{'CouchDB':>12}")
+    labels = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL"}
+    print(f"\n{'check':<24}{'manifest':>12}" + "".join(
+        f"{labels[db]:>12}" for db in counts))
     for row in count_rows:
-        mark = "" if row["mongodb"] == row["couchdb"] == row["manifest"] else "  <- differs"
-        print(f"{row['check']:<24}{row['manifest']:>12,}{row['mongodb']:>12,}"
-              f"{row['couchdb']:>12,}{mark}")
+        mark = "" if all(row[db] == row["manifest"] for db in counts) else "  <- differs"
+        print(f"{row['check']:<24}{row['manifest']:>12,}" + "".join(
+            f"{row[db]:>12,}" for db in counts) + mark)
     print(f"\nSample of {len(source)} documents (seed {args.seed}), compared with the file:")
     for db, report in samples.items():
         print(f"  {db}: {report['identical']} identical, {len(report['missing'])} missing, "

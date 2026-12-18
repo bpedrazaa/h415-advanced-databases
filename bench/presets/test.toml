@@ -1,5 +1,5 @@
 # Mode "test": every step of both parts on reduced data, to check that
-# everything works (about 10-15 minutes). Results go to results/dev-*.
+# everything works (about 18 minutes). Results go to results/dev-*.
 
 [ycsb]
 records = 1000

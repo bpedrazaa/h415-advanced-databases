@@ -1,6 +1,6 @@
-"""The DBLP queries, for MongoDB (pymongo) and CouchDB (HTTP, requests).
+"""The DBLP queries, for MongoDB (pymongo), CouchDB (HTTP, requests) and PostgreSQL.
 
-Every query has the same meaning in both databases and returns the same
+Every query has the same meaning in the three databases and returns the same
 normalized result, whose signature (count + digest) is compared with the
 expected one, computed from the JSON Lines file (bench/dblp_params.py):
 

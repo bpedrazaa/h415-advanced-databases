@@ -1,10 +1,10 @@
 # Mode "normal": the complete benchmark, with the settings of the README
-# (about 10 hours on the reference machine: YCSB ~3 h, DBLP ~6-7 h).
+# (about 11 h 20 min on the reference machine: YCSB ~4 h, DBLP ~7 h).
 # The test mode and custom files only change some of these keys.
 
 [run]
 parts = ["ycsb", "dblp"]           # ycsb, dblp
-databases = ["mongodb", "couchdb"]
+databases = ["mongodb", "couchdb", "postgres"]
 drop_caches = false                # cold series: also empty the page cache (start from the disk)
 
 [ycsb]

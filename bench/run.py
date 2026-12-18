@@ -105,7 +105,8 @@ class Runner:
             **power,
             "measurement_conditions": "ok" if not problems else "; ".join(problems),
         }
-        for database, container in docker.CONTAINERS.items():
+        containers = {**docker.CONTAINERS, "postgres": "benchmark-postgres"}
+        for database, container in containers.items():
             inspect = docker.run(["docker", "inspect", container, "--format",
                                   "{{.Config.Image}} {{.HostConfig.CpusetCpus}} {{.HostConfig.Memory}}"],
                                  check=False)
@@ -144,6 +145,17 @@ def dataset(config):
     return jsonl, f"/dblp/{jsonl.name}", target
 
 
+def load_command(database, client_jsonl, target, output):
+    """Client arguments that load the JSON Lines into one database."""
+    command = ["python", f"dblp/load_{database}.py", "--jsonl", client_jsonl,
+               "--database", target]
+    if database == "mongodb":
+        command.append("--drop")
+    elif database == "couchdb":
+        command.append("--recreate")
+    return [*command, "--output", output]
+
+
 class Session:
     """A run: its tasks executed in order, one run directory per part."""
 
@@ -165,8 +177,6 @@ class Session:
             if part == "ycsb":
                 settings = self.config["ycsb"]
                 runner.write_meta(self.config, {
-                    "databases": " ".join([*self.config["run"]["databases"]]
-                                          + (["postgres"] if self.config.get("include_postgres") else [])),
                     "workloads": " ".join(settings["workloads"]), "records": settings["records"],
                     "operations": settings["operations"], "threads": settings["threads"],
                     "repetitions": settings["repetitions"], "cache": settings["cache"],
@@ -249,9 +259,7 @@ class Session:
         _, client_jsonl, target = dataset(self.config)
         output = f"{runner.client_dir}/ingest-{database}"
         runner.log(f"Ingest: {client_jsonl} into {database} {target} (emptied first)")
-        empty = "--drop" if database == "mongodb" else "--recreate"
-        runner.client("python", f"dblp/load_{database}.py", "--jsonl", client_jsonl,
-                      "--database", target, empty, "--output", output)
+        runner.client(*load_command(database, client_jsonl, target, output))
         with open(runner.dir / f"ingest-{database}" / "load.json", encoding="utf-8") as f:
             load = json.load(f)
         results = ResultWriter(runner.dir, part="dblp")
@@ -260,11 +268,6 @@ class Session:
                                     ("documents", load["documents_written"], "count")):
             results.write(database=database, workload="ingest", variant="bulk", phase="ingest",
                           repetition=1, metric=metric, value=value, unit=unit)
-
-    def postgres_dblp(self, runner, task):
-        from bench import postgres_run
-
-        postgres_run.main(["--config", self.config["source"], "--run-dir", str(runner.dir)])
 
     def report(self, runner, task):
         """The report of the run so far (written again after each part)."""
@@ -275,13 +278,13 @@ class Session:
 
 
 ACTIONS = {name: getattr(Session, name) for name in
-           ("start", "restart", "ycsb", "load", "params", "dblp", "cold", "ingest", "postgres_dblp", "report")}
+           ("start", "restart", "ycsb", "load", "params", "dblp", "cold", "ingest", "report")}
 ACTIONS["ycsb_phase"] = Session.ycsb
 
 
 def load_dataset(runner, config, force):
     """Loads the DBLP data into each database that does not hold it yet (the
-    random sample is drawn first if needed), then verifies both loads.
+    random sample is drawn first if needed), then verifies the loads.
 
     A target that holds other documents is only replaced with force; a
     sample target is disposable and simply replaced."""
@@ -307,13 +310,16 @@ def load_dataset(runner, config, force):
         if count and not force and not sample:
             common.die(f"{database}: {target} holds {count:,} documents, not "
                        f"{manifest['total']:,}: `uv run bench load --force` empties it and loads it again")
-        empty = "--drop" if database == "mongodb" else "--recreate"
-        runner.client("python", f"dblp/load_{database}.py", "--jsonl", client_jsonl,
-                      "--database", target, empty, "--output", f"{runner.client_dir}/load-{database}")
+        runner.client(*load_command(database, client_jsonl, target,
+                                    f"{runner.client_dir}/load-{database}"))
         loaded = True
     if loaded:
-        runner.log("Verifying the loads (both databases run for it)")
-        runner.run(docker.compose("up", "-d", "--wait", "--wait-timeout", "600", *docker.DATABASES))
+        databases = list(config["run"]["databases"])
+        runner.log("Verifying the loads (the selected databases run for it)")
+        runner.run(docker.compose("--profile", "postgres", "up", "-d", "--wait",
+                                  "--wait-timeout", "600", *databases))
         runner.client("python", "dblp/verify_load.py", "--jsonl", client_jsonl,
+                      "--databases", " ".join(databases),
                       "--mongo-database", target, "--couchdb-database", target,
+                      "--postgres-database", target,
                       "--output", f"{runner.client_dir}/verify")

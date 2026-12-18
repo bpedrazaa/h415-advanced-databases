@@ -54,7 +54,7 @@ def docker_info():
 
 
 def default_resources(cpus, memory_bytes):
-    """Same CPU set and memory for both databases (only one runs at a time),
+    """Same CPU set and memory for the databases (only one runs at a time),
     other CPUs for the client, the first half of the CPUs left to the system.
 
     The CPU numbers are those Docker sees; give whole physical cores on a

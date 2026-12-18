@@ -9,9 +9,8 @@ the data exported for deeper analyses.
 A run is what one `uv run bench run` produced: results/<stamp>_ycsb/ and
 results/<stamp>_dblp/. Its analysis goes to results/<stamp>_report/:
 
-  report.html     open this one: can the run be used, MongoDB against CouchDB
-                  at a glance, the findings, every table and chart, how to
-                  read them
+  report.html     open this one: can the run be used, the measured systems at
+                  a glance, the findings, every table and chart, how to read them
   report.md       the same in Markdown (charts in charts/)
   <stamp>.xlsx    every table and every measured value, for Excel,
                   LibreOffice or Google Sheets
@@ -29,11 +28,12 @@ report, section "How to read this report"):
   * each database at its best: for a DBLP query, the fastest of the variants
     it was measured with (indexes, Mango, views); the variants without
     secondary indexes are compared separately;
-  * the ratio is the larger median over the smaller one;
+  * the winner is the database with the best median; the ratio is the
+    winner's median over the runner-up's;
   * consistency: for a query run with several parameters, the medians of
     each parameter are compared one by one ("20/20 parameters"); otherwise
-    the repetitions: "clear" when every measure of one database beats every
-    measure of the other.
+    the repetitions: "clear" when every measure of the winner beats every
+    measure of the other databases.
 """
 
 import base64
@@ -58,7 +58,7 @@ LEVELS = {"yes": "Usable for the report: yes",
           "no": "Usable for the report: no"}
 SYMBOLS = {"yes": "✓", "reservations": "!", "no": "✗"}
 UNITS = {"ops": "ops/s", "ms": "ms", "s": "s", "bytes": "bytes"}
-TIE = 1.05  # medians closer than 5%: about equal
+TIE = 1.05  # the top two medians closer than 5%: about equal
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ def check(run, rows):
 
 
 # ---------------------------------------------------------------------------
-# MongoDB against CouchDB
+# Comparison
 
 
 # title: in the tables; lead: start of its finding (none: one sentence per
@@ -314,7 +314,8 @@ class Comparison:
     values: dict          # database -> median
     variants: dict = field(default_factory=dict)   # database -> how it was measured
     winner: str = ""      # "" when about equal or not compared
-    ratio: float = None   # larger median / smaller median
+    runner_up: str = ""   # second best when there is a ranking
+    ratio: float = None   # winner median / runner-up median
     consistency: str = ""  # clear, mostly, uncertain, single measurement; "" not assessed
     detail: str = ""      # "20/20 parameters", "3 vs 3 repetitions, ranges apart"
 
@@ -335,32 +336,38 @@ def compare(group, label, short, kind, measures, variants=None, assess=True):
     c = Comparison(group, label, short, kind, values, variants or {})
     if len(values) < 2:
         return c
-    a, b = DATABASES
-    low, high = sorted((values[a], values[b]))
-    c.ratio = high / low if low > 0 else float("inf")
-    if c.ratio < TIE:
-        return c
-    c.winner = a if (values[a] > values[b]) == c.higher_is_better else b
-    loser = b if c.winner == a else a
-    if not assess:
-        return c
 
     def beats(x, y):
         return x > y if c.higher_is_better else x < y
 
-    common_parameters = sorted(set(measures[a]) & set(measures[b]))
+    ranked = sorted(values, key=lambda db: values[db], reverse=c.higher_is_better)
+    c.winner, c.runner_up = ranked[0], ranked[1]
+    top, second = values[c.winner], values[c.runner_up]
+    c.ratio = max(top, second) / min(top, second) if min(top, second) > 0 else float("inf")
+    if c.ratio < TIE:
+        c.winner = ""
+        return c
+    if not assess:
+        return c
+
+    common_parameters = sorted(set.intersection(*(set(measures[db]) for db in measures)))
     if len(common_parameters) >= 2:
         per = {db: {p: statistics.median(measures[db][p]) for p in common_parameters}
-               for db in (a, b)}
-        wins = sum(beats(per[c.winner][p], per[loser][p]) for p in common_parameters)
+               for db in measures}
+        wins = sum(all(beats(per[c.winner][p], per[other][p])
+                       for other in measures if other != c.winner)
+                   for p in common_parameters)
         total = len(common_parameters)
         c.detail = f"{wins}/{total} parameters"
         c.consistency = ("clear" if wins == total else "mostly" if wins >= 0.8 * total
                          else "uncertain")
         return c
     won = [v for vs in measures[c.winner].values() for v in vs]
-    lost = [v for vs in measures[loser].values() for v in vs]
-    if len(won) == 1 and len(lost) == 1:
+    lost = [v for db, by_parameter in measures.items() if db != c.winner
+            for vs in by_parameter.values() for v in vs]
+    counts = {db: sum(len(vs) for vs in by_parameter.values())
+              for db, by_parameter in measures.items()}
+    if all(count == 1 for count in counts.values()):
         c.consistency, c.detail = "single measurement", "1 measurement each"
         return c
     apart = beats(min(won), max(lost)) if c.higher_is_better else beats(max(won), min(lost))
@@ -406,7 +413,6 @@ def ycsb_comparisons(rows, meta):
 
 
 def dblp_comparisons(rows, summary, meta):
-    measured = {row["database"] for row in rows}
     # (cache, query, database, variant) -> parameter -> values
     queries = defaultdict(lambda: defaultdict(list))
     for row in rows:
@@ -428,8 +434,8 @@ def dblp_comparisons(rows, summary, meta):
         for query in report.QUERIES:
             chosen = {db: best(cache, query, db, indexed) for db in DATABASES}
             chosen = {db: found for db, found in chosen.items() if found}
-            if not chosen or len(chosen) < len(measured):
-                continue  # e.g. no CouchDB aggregation without a view
+            if len(chosen) < 2:
+                continue  # a comparison needs at least two databases
             comparisons.append(compare(
                 group, f"{query}: {report.QUERY_LABELS[query]}", query, "ms",
                 {db: parameters for db, (_, parameters) in chosen.items()},
@@ -491,7 +497,7 @@ def result_text(c):
     if c.ratio is None:
         return "–"
     if not c.winner:
-        return f"about equal ({c.ratio:.2f}×)"
+        return f"top two about equal ({c.ratio:.2f}×)"
     return f"{LABELS[c.winner]}, {ratio_text(c.ratio)} {c.better}"
 
 
@@ -531,7 +537,7 @@ def findings(comparisons):
             parts.append(f"{LABELS[db]} {verb} on {names} ({span})")
         equal = [c.short for c in items if not c.winner]
         if equal:
-            parts.append(f"about equal on {', '.join(equal)}")
+            parts.append(f"top two about equal on {', '.join(equal)}")
         lines.append(f"{lead}: " + "; ".join(parts) + ".")
     doubtful = [c for c in comparisons if c.consistency in ("uncertain", "single measurement")]
     if doubtful:
@@ -561,15 +567,18 @@ class Analysis:
         return self.output / "report.html"
 
     @property
+    def databases(self):
+        """Databases with at least one measured value in the run."""
+        measured = {row["database"] for rows in self.rows.values() for row in rows}
+        return [db for db in DATABASES if db in measured]
+
+    @property
     def xlsx(self):
         return self.output / f"{self.run.name}.xlsx"
 
 
 def analyse(run, charts=True):
-    # The report compares MongoDB and CouchDB; the PostgreSQL rows of the
-    # same run belong to analysis/scaling.py.
-    rows = {part: [row for row in read_results(run.dirs[part] / RESULTS_NAME)
-                   if row["database"] in report.DATABASES] for part in run.parts}
+    rows = {part: read_results(run.dirs[part] / RESULTS_NAME) for part in run.parts}
     summaries = {part: report.summarize(rows[part]) for part in run.parts}
     comparisons = []
     if "ycsb" in rows:
@@ -600,6 +609,23 @@ def write(run, charts=True):
 # Texts shared by the formats
 
 
+def database_names(analysis):
+    labels = [LABELS[db] for db in analysis.databases]
+    if not labels:
+        return "No measured database"
+    if len(labels) == 1:
+        return labels[0]
+    return ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def run_title(analysis):
+    return f"{database_names(analysis)}: run {analysis.run.name}"
+
+
+def glance_title(analysis):
+    return f"{database_names(analysis)} at a glance"
+
+
 def subtitle(analysis):
     run = analysis.run
     parts = " + ".join(PARTS[p] for p in run.parts)
@@ -621,16 +647,17 @@ def plural(count, noun):
     return f"{count} {noun}" + ("" if str(count) == "1" else "s")
 
 
-GLANCE_HEADER = ["Compared", "MongoDB", "CouchDB", "Better", "Consistency"]
+def glance_header(databases):
+    return ["Compared", *[LABELS[db] for db in databases], "Better", "Consistency"]
 
 
-def glance_rows(c):
+def glance_rows(c, databases):
     def cell(db):
         if db not in c.values:
             return "–"
         variant = c.variants.get(db)
         return value_text(c.values[db], c.kind) + (f" ({variant})" if variant else "")
-    return [c.label, cell("mongodb"), cell("couchdb"), result_text(c), consistency_text(c)]
+    return [c.label, *[cell(db) for db in databases], result_text(c), consistency_text(c)]
 
 
 HOW_TO_READ = [
@@ -638,31 +665,32 @@ HOW_TO_READ = [
                "to compare: one slow measurement does not move it, unlike the mean."),
     ("p95", "95% of the measurements are below it: the slow case."),
     ("[min – max]", "the spread of the repetitions."),
-    ("Better", "the database with the better median (higher throughput, shorter time, smaller "
-               "size) and by how much: the larger median divided by the smaller one. Below 5% "
-               "the two are reported as about equal."),
+    ("Better", "the database with the best median (higher throughput, shorter time, smaller "
+               "size) and its margin over the runner-up: their larger median divided by the "
+               "smaller one. Below 5% the top two are reported as about equal."),
     ("Consistency", "whether the better database is better measurement by measurement, not only "
                     "on the median. A DBLP query run with many parameters (20 authors, 100 "
                     "keys...) is compared parameter by parameter, each by its median over the "
                     "repetitions: \"20/20 parameters\" means the same database won for each. "
                     "Otherwise (YCSB, aggregations) the repetitions are compared: \"ranges "
-                    "apart\" means every measurement of one database beats every measurement of "
-                    "the other. clear: always the same winner; mostly: at least 80% of the "
+                    "apart\" means every measurement of the winner beats every measurement of "
+                    "the others. clear: always the same winner; mostly: at least 80% of the "
                     "parameters; uncertain: less, or overlapping ranges: no conclusion; single "
                     "measurement: nothing to compare, more repetitions are needed."),
     ("With indexes", "each database at its best: for a DBLP query, the fastest of the variants "
-                     "it was measured with (in brackets), among: index (MongoDB secondary "
-                     "indexes), mango (CouchDB Mango query with a JSON index), view (CouchDB "
-                     "MapReduce view), primary (the _id index, both). The time to build those "
-                     "indexes and their size are in \"what the indexes cost\": put them next to "
-                     "the query times."),
-    ("Without secondary indexes", "noindex: both databases read every document. It shows what "
+                     "it was measured with (in brackets), among: index (MongoDB and PostgreSQL "
+                     "secondary indexes), mango (CouchDB Mango query with a JSON index), view "
+                     "(CouchDB MapReduce view), primary (the _id index of MongoDB and CouchDB, "
+                     "and the primary key of PostgreSQL). The time to build those indexes and "
+                     "their size are in \"what the indexes cost\": put them next to the query times."),
+    ("Without secondary indexes", "noindex: the databases read every document. It shows what "
                                   "an index brings more than it compares the databases."),
     ("Cold cache", "right after a restart of the database: its own caches are empty; the "
                    "operating system may still hold the files in memory unless drop_caches is "
                    "set."),
-    ("Writes", "CouchDB updates its views when they are next read, MongoDB its indexes during the "
-               "write: for CouchDB, the time of the write and of the view refresh are added."),
+    ("Writes", "MongoDB and PostgreSQL maintain their indexes during the write; CouchDB updates "
+               "its views when they are next read: for CouchDB, the time of the write and of the "
+               "view refresh are added."),
     ("YCSB", "one client thread: the throughput is about the inverse of the latency of one "
              "operation. Each workload starts from a freshly loaded database."),
 ]
@@ -723,14 +751,16 @@ def conditions(analysis):
 
 def markdown(analysis):
     run, verdict = analysis.run, analysis.verdict
-    out = [f"# MongoDB vs CouchDB: run {run.name}", "", subtitle(analysis), "",
+    out = [f"# {run_title(analysis)}", "", subtitle(analysis), "",
            f"## {SYMBOLS[verdict.level]} {verdict.headline}", ""]
     out += [f"* {reason}" for reason in verdict.reasons] or ["Measured in the conditions of a benchmark."]
     out += ["", "## At a glance", ""]
     for group, (title, *_) in GROUPS.items():
         items = [c for c in analysis.comparisons if c.group == group]
         if items:
-            out += [f"**{title}**", "", report.table(GLANCE_HEADER, [glance_rows(c) for c in items]), ""]
+            out += [f"**{title}**", "",
+                    report.table(glance_header(analysis.databases),
+                                 [glance_rows(c, analysis.databases) for c in items]), ""]
     out += ["## Findings", ""] + [f"* {line}" for line in analysis.findings] + [""]
     for part in run.parts:
         out += [f"## {PARTS[part]} in detail", ""]
@@ -759,7 +789,7 @@ def markdown(analysis):
 CSS = """
 :root { color-scheme: light dark;
   --bg: #f7f6f3; --surface: #ffffff; --ink: #0b0b0b; --ink2: #52514e; --muted: #77756f;
-  --rule: #e1e0d9; --mongodb: #2a78d6; --couchdb: #eb6834;
+  --rule: #e1e0d9; --mongodb: #2a78d6; --couchdb: #eb6834; --postgres: #2f9e44;
   --good: #1b6e35; --good-bg: #e7f4ea; --warn: #8a5a00; --warn-bg: #fbf1dc;
   --bad: #b42318; --bad-bg: #fdeceb; --code: #f0efea; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
@@ -797,6 +827,7 @@ tr.group th { background: var(--bg); color: var(--ink); font-weight: 600; paddin
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }
 .dot.mongodb { background: var(--mongodb); } .dot.couchdb { background: var(--couchdb); }
+.dot.postgres { background: var(--postgres); }
 .c-clear { color: var(--good); } .c-uncertain { color: var(--bad); }
 .c-mostly, .c-single { color: var(--warn); }
 ul.findings li { margin: 6px 0; }
@@ -836,7 +867,7 @@ def html_table(header, rows, numeric=None, group_rows=None, css="card"):
 
 def to_html(analysis):
     run, verdict = analysis.run, analysis.verdict
-    body = [f"<h1>MongoDB vs CouchDB: run {e(run.name)}</h1>",
+    body = [f"<h1>{e(run_title(analysis))}</h1>",
             f'<p class="sub">{e(subtitle(analysis))}</p>']
     sections = [("verdict", "Usable?"), ("glance", "At a glance"), ("findings", "Findings")]
     sections += [(f"detail-{p}", f"{PARTS[p]} in detail") for p in run.parts]
@@ -848,7 +879,7 @@ def to_html(analysis):
     body.append(f'<section id="verdict" class="verdict {verdict.level}"><strong>'
                 f'{SYMBOLS[verdict.level]} {e(verdict.headline)}</strong><ul>{reasons}</ul></section>')
 
-    body.append('<h2 id="glance">MongoDB against CouchDB at a glance</h2>')
+    body.append(f'<h2 id="glance">{e(glance_title(analysis))}</h2>')
     body.append('<p class="note">Medians. In brackets: how each database answered. '
                 'Consistency: is the better one better measurement by measurement '
                 '(<a href="#how">how to read</a>).</p>')
@@ -858,14 +889,18 @@ def to_html(analysis):
         if items:
             groups[len(rows)] = title
             for c in items:
-                cells = [e(x) for x in glance_rows(c)]
+                cells = [e(x) for x in glance_rows(c, analysis.databases)]
                 dot = f'<span class="dot {c.winner}"></span>' if c.winner else ""
-                cells[3] = f'<span class="nowrap">{dot}{cells[3]}</span>'
+                better_index = len(analysis.databases) + 1
+                consistency_index = better_index + 1
+                cells[better_index] = f'<span class="nowrap">{dot}{cells[better_index]}</span>'
                 css = {"clear": "c-clear", "mostly": "c-mostly", "uncertain": "c-uncertain",
                        "single measurement": "c-single"}.get(c.consistency, "")
-                cells[4] = f'<span class="{css}">{cells[4]}</span>' if css else cells[4]
+                cells[consistency_index] = (f'<span class="{css}">{cells[consistency_index]}</span>'
+                                            if css else cells[consistency_index])
                 rows.append(cells)
-    body.append(html_table(GLANCE_HEADER, rows, [False, True, True, False, False], groups)
+    numeric = [False] + [True] * len(analysis.databases) + [False, False]
+    body.append(html_table(glance_header(analysis.databases), rows, numeric, groups)
                 if rows else "<p>No comparison: a single database was measured.</p>")
 
     body.append('<h2 id="findings">Findings</h2><ul class="findings">'
@@ -914,15 +949,19 @@ def to_html(analysis):
 
 
 def comparison_records(analysis):
-    header = ["group", "compared", "unit", "better_is", "mongodb", "mongodb_variant", "couchdb",
-              "couchdb_variant", "winner", "ratio", "consistency", "consistency_detail"]
+    header = ["group", "compared", "unit", "better_is"]
+    for db in analysis.databases:
+        header += [db, f"{db}_variant"]
+    header += ["winner", "runner_up", "ratio", "consistency", "consistency_detail"]
     rows = []
     for c in analysis.comparisons:
-        rows.append([GROUPS[c.group][0], c.label, UNITS[c.kind],
-                     "higher" if c.higher_is_better else "lower",
-                     c.values.get("mongodb"), c.variants.get("mongodb", ""), c.values.get("couchdb"),
-                     c.variants.get("couchdb", ""), c.winner or ("equal" if c.ratio else ""),
-                     round(c.ratio, 3) if c.ratio else None, c.consistency, c.detail])
+        row = [GROUPS[c.group][0], c.label, UNITS[c.kind],
+               "higher" if c.higher_is_better else "lower"]
+        for db in analysis.databases:
+            row += [c.values.get(db), c.variants.get(db, "")]
+        row += [c.winner or ("equal" if c.ratio else ""), c.runner_up,
+                round(c.ratio, 3) if c.ratio else None, c.consistency, c.detail]
+        rows.append(row)
     return header, rows
 
 
@@ -964,13 +1003,13 @@ def export_xlsx(analysis):
     book = Workbook()
     readme = book.active
     readme.title = "Read me"
-    lines = [(f"MongoDB vs CouchDB: run {analysis.run.name}", True), (subtitle(analysis), False),
-             ("", False), (analysis.verdict.headline, True)]
+    lines = [(run_title(analysis), True),
+             (subtitle(analysis), False), ("", False), (analysis.verdict.headline, True)]
     lines += [(f"  - {r}", False) for r in analysis.verdict.reasons]
     lines += [("", False), ("Findings", True)] + [(f"  - {f}", False) for f in analysis.findings]
     lines += [("", False), ("Sheets", True),
-              ("  At a glance: MongoDB against CouchDB, one row per comparison (medians; ratio = "
-               "larger / smaller)", False),
+              ("  At a glance: the measured systems, one row per comparison (medians; ratio = "
+               "best / runner-up)", False),
               ("  Statistics: n, median, p95, min, max, mean, sd of every group of measurements "
                "(filter the columns, or make a pivot table)", False),
               ("  Measurements: every measured value, one per row", False),
@@ -1016,10 +1055,10 @@ def number(value):
 def show(analysis, console):
     """The essentials of an analysis in the terminal, and where the rest is."""
     from rich.table import Table
-    run, verdict = analysis.run, analysis.verdict
+    verdict = analysis.verdict
     color = {"yes": "green", "reservations": "yellow", "no": "red"}[verdict.level]
     console.print()
-    console.print(f"[bold]MongoDB vs CouchDB: run {run.name}[/bold]")
+    console.print(f"[bold]{run_title(analysis)}[/bold]")
     console.print(subtitle(analysis), style="dim")
     console.print()
     console.print(f"[bold {color}]{SYMBOLS[verdict.level]} {verdict.headline}[/bold {color}]")
@@ -1028,7 +1067,7 @@ def show(analysis, console):
     if analysis.comparisons:
         table = Table(title="At a glance (medians)", title_justify="left", title_style="bold",
                       show_edge=False, pad_edge=False)
-        for name in GLANCE_HEADER:
+        for name in glance_header(analysis.databases):
             table.add_column(name, justify="right" if name in LABELS.values() else "left",
                              no_wrap=name != "Compared")
         for group, (*_, brief) in GROUPS.items():
@@ -1037,14 +1076,16 @@ def show(analysis, console):
                 continue
             table.add_row(f"[bold]{brief}[/bold]")
             for i, c in enumerate(items):
-                _, mongo, couch, better, _ = glance_rows(c)
+                cells = glance_rows(c, analysis.databases)
+                values = [v.replace("write + view refresh", "+ refresh")
+                          for v in cells[1:1 + len(analysis.databases)]]
+                better, consistency = cells[-2], cells[-1]
                 consistency = c.consistency.replace("single measurement", "1 measurement")
                 if c.detail and c.consistency not in ("", "single measurement"):
                     consistency += f" ({c.detail.split(' parameters')[0].split(', ranges ')[-1]})"
-                couch = couch.replace("write + view refresh", "+ refresh")
                 if c.winner:
                     better = f"{LABELS[c.winner]} {ratio_text(c.ratio)}"
-                table.add_row(f"  {c.short}", mongo, couch, better, consistency or "–",
+                table.add_row(f"  {c.short}", *values, better, consistency or "–",
                               end_section=i == len(items) - 1)
         console.print()
         console.print(table)

@@ -20,7 +20,7 @@ EXAMPLE_CUSTOM = common.ROOT_DIR / "custom.example.toml"
 
 CHOICES = {
     ("run", "parts"): {"ycsb", "dblp"},
-    ("run", "databases"): {"mongodb", "couchdb"},
+    ("run", "databases"): {"mongodb", "couchdb", "postgres"},
     ("ycsb", "cache"): {"warm", "cold", "both"},
     ("dblp", "dataset"): {"full", "sample"},
     ("dblp", "queries"): {"point_read", "author_search", "year_type_filter", "per_year",

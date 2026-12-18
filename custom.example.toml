@@ -10,7 +10,7 @@
 
 [run]
 parts = ["ycsb", "dblp"]
-# databases = ["mongodb", "couchdb"]
+# databases = ["mongodb", "couchdb", "postgres"]
 # drop_caches = true
 
 [ycsb]

@@ -21,6 +21,18 @@ def test_result_rows_of_a_ycsb_export():
     assert by_key[("READ", "failed")][0] == 0
 
 
+def test_postgres_overrides_use_the_jsonb_binding(monkeypatch):
+    monkeypatch.setenv("POSTGRES_USER", "bench")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "secret")
+    monkeypatch.setenv("POSTGRES_HOST", "postgres:5432")
+    assert ycsb.network_overrides("postgres") == {
+        "postgrenosql.url": "jdbc:postgresql://postgres:5432/postgres?currentSchema=ycsb_benchmark",
+        "postgrenosql.user": "bench",
+        "postgrenosql.passwd": "secret",
+        "postgrenosql.autocommit": "true",
+    }
+
+
 def test_network_overrides_keep_the_settings_of_conf(monkeypatch):
     monkeypatch.setenv("MONGO_HOST", "mongodb:27017")
     monkeypatch.setenv("COUCHDB_URL", "http://couchdb:5984")

@@ -15,8 +15,9 @@ run is corrected by the speed actually observed.
 
 from dataclasses import dataclass, field
 
-from bench.dblp_indexes import COUCH_MANGO, COUCH_VIEWS, MONGO_INDEXES, mongo_index_names
-from bench.dblp_queries import QUERIES, CouchDB, MongoDB
+from bench.dblp_indexes import (COUCH_MANGO, COUCH_VIEWS, MONGO_INDEXES, POSTGRES_INDEXES,
+                                mongo_index_names)
+from bench.dblp_queries import QUERIES, CouchDB, MongoDB, Postgres
 
 FULL_DOCUMENTS = 8_777_600
 LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL"}
@@ -33,7 +34,7 @@ REPORT = 20
 # YCSB, per record loaded and per operation (100,000 of each, 1 thread).
 YCSB_INSERT = {"mongodb": 0.00058, "couchdb": 0.00285, "postgres": 0.0015}
 YCSB_OPERATION = {
-    # Initial estimates from a local JDBC smoke run; the tracker adjusts them live.
+    # Initial estimates from the earlier smoke run; the tracker adjusts them live.
     "postgres": {"workloada": 0.0008, "workloadc": 0.00012},
     "mongodb": {"workloada": 0.00038, "workloadb": 0.00027, "workloadc": 0.00028,
                 "workloadd": 0.00028, "workloade": 0.00054, "workloadf": 0.00056},
@@ -67,20 +68,37 @@ QUERY_COST = {
     ("couchdb", "top_authors", "view"): (113.0, True),
     ("couchdb", "coauthors", "noindex"): (268.0, True),
     ("couchdb", "coauthors", "view"): (0.006, False),
+    ("postgres", "point_read", "primary"): (0.0004, False),
+    ("postgres", "author_search", "noindex"): (6.2, True),
+    ("postgres", "author_search", "index"): (0.0005, False),
+    ("postgres", "year_type_filter", "noindex"): (5.5, True),
+    ("postgres", "year_type_filter", "index"): (0.01, False),
+    ("postgres", "per_year", "noindex"): (9.5, True),
+    ("postgres", "per_year", "index"): (10.0, True),
+    ("postgres", "top_venues", "noindex"): (12.4, True),
+    ("postgres", "top_venues", "index"): (12.6, True),
+    ("postgres", "top_authors", "noindex"): (73.3, True),
+    ("postgres", "top_authors", "index"): (73.5, True),
+    ("postgres", "coauthors", "noindex"): (6.7, True),
+    ("postgres", "coauthors", "index"): (0.001, False),
 }
 BUILD = {  # complete data
     ("mongodb", "author"): 51, ("mongodb", "type_year"): 18, ("mongodb", "year"): 16,
     ("couchdb", "type_year", "mango"): 380, ("couchdb", "author", "view"): 2045,
     ("couchdb", "type_year", "view"): 901, ("couchdb", "year", "view"): 809,
     ("couchdb", "venue", "view"): 808,
+    ("postgres", "author"): 51, ("postgres", "type_year"): 18,
+    ("postgres", "year"): 16, ("postgres", "venue"): 16,
 }
 COMPACTION = {  # complete data (CouchDB extrapolated from a sample of 100,000)
     ("mongodb", "noindex"): 60, ("mongodb", "index"): 90,
     ("couchdb", "noindex"): 1060, ("couchdb", "index"): 1840,
+    ("postgres", "noindex"): 60, ("postgres", "index"): 90,
 }
 WRITES = {("mongodb", False): 0.1, ("mongodb", True): 0.3,  # one repetition
-          ("couchdb", False): 0.6, ("couchdb", True): 2.2}
-INGEST = {"mongodb": 430, "couchdb": 1400}  # complete data
+          ("couchdb", False): 0.6, ("couchdb", True): 2.2,
+          ("postgres", False): 0.1, ("postgres", True): 0.3}
+INGEST = {"mongodb": 430, "couchdb": 1400, "postgres": 430}  # complete data
 PARAMS_FULL = 120          # computing the parameters on the complete data
 PARAMETERS = {"point_read": 100, "author_search": 20, "year_type_filter": 20,
               "per_year": 1, "top_venues": 1, "top_authors": 1, "coauthors": 20}
@@ -108,7 +126,7 @@ class Task:
 
 def dblp_series(database, queries, indexed):
     """[(query, variant)] measured in a state, as bench/dblp_workload.py plans them."""
-    target = MongoDB if database == "mongodb" else CouchDB
+    target = MongoDB if database == "mongodb" else CouchDB if database == "couchdb" else Postgres
     series = []
     for query in queries:
         if query == "point_read" and indexed:
@@ -128,8 +146,6 @@ def query_cost(database, query, variant, scale):
 def ycsb_tasks(config):
     settings = config["ycsb"]
     databases = list(config["run"]["databases"])
-    if config.get("include_postgres"):
-        databases.append("postgres")
     caches = ["warm", "cold"] if settings["cache"] == "both" else [settings["cache"]]
     records, operations = settings["records"], settings["operations"]
     tasks = []
@@ -193,11 +209,14 @@ def dblp_step_items(database, step, settings, queries, scale):
             names = {name: index for index, name in mongo_index_names().items()}
             items = [Item(f"build/{name}/{names[name]}", BUILD[(database, name)] * scale + 1)
                      for name in MONGO_INDEXES]
-        else:
+        elif database == "couchdb":
             items = [Item(f"build/{name}/mango", BUILD[(database, name, "mango")] * scale + 3)
                      for name in COUCH_MANGO]
             items += [Item(f"build/{name}/view", BUILD[(database, name, "view")] * scale + 3)
                       for name, _, _ in COUCH_VIEWS.values()]
+        else:
+            items = [Item(f"build/{logical}/{name}", BUILD[(database, logical)] * scale + 1)
+                     for logical, (name, _) in POSTGRES_INDEXES.items()]
         if settings["compaction"]:
             items.append(Item("index/compaction", COMPACTION[(database, "index")] * scale + 1))
         return items, 5
@@ -209,7 +228,7 @@ def dblp_tasks(config, documents, params_cached):
     scale = documents / FULL_DOCUMENTS
     queries = settings["queries"] or list(QUERIES)
     sample = settings["sample_size"] if settings["dataset"] == "sample" else None
-    tasks = [Task("dblp", "DBLP · data in both databases (loaded if missing)", "load",
+    tasks = [Task("dblp", "DBLP · data in all databases (loaded if missing)", "load",
                   {"sample": sample}, overhead=LOAD_CHECK),
              Task("dblp", "DBLP · query parameters and expected results", "params", {},
                   overhead=5 if params_cached else PARAMS_FULL * scale + 5)]
@@ -239,9 +258,6 @@ def dblp_tasks(config, documents, params_cached):
                                       {"database": database, "query": query, "variant": variant,
                                        "repetition": repetition},
                                       [Item(f"cold/{query}/{variant}", cost + 0.5)], CLIENT))
-    if config.get("include_postgres"):
-        tasks.append(Task("dblp", "DBLP · PostgreSQL (load and benchmark)", "postgres_dblp", {},
-                          overhead=START_DATABASE + max(20, total(tasks) / len(databases) / 2)))
     tasks.append(Task("dblp", "DBLP · report", "report", {}, overhead=REPORT))
     return tasks
 

@@ -255,7 +255,7 @@ class Workload:
                 common.die(f"unknown step {step} (expected {', '.join(STEPS)})")
 
 
-# -- helpers on both databases ------------------------------------------------
+# -- helpers on all databases -------------------------------------------------
 
 
 def document_count(target):

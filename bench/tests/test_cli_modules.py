@@ -16,6 +16,8 @@ from dblp import common
 
 def test_normal_and_test_modes():
     normal, test = config.load("normal"), config.load("test")
+    assert normal["run"]["databases"] == ["mongodb", "couchdb", "postgres"]
+    assert test["run"]["databases"] == normal["run"]["databases"]
     assert normal["ycsb"]["records"] == 100_000 and normal["dblp"]["dataset"] == "full"
     assert test["ycsb"]["records"] == 1000 and test["dblp"]["dataset"] == "sample"
     assert test["ycsb"]["workloads"] == normal["ycsb"]["workloads"]  # inherited
@@ -62,8 +64,8 @@ def test_the_example_is_a_valid_custom_file():
 def test_estimates_of_the_modes():
     normal = plan.build(config.load("normal"), plan.FULL_DOCUMENTS, params_cached=True)
     test = plan.build(config.load("test"), 100_000, params_cached=True)
-    assert 8 * 3600 < plan.total(normal) < 11 * 3600
-    assert 2.5 * 3600 < plan.total(normal, "ycsb") < 3.5 * 3600
+    assert 8 * 3600 < plan.total(normal) < 16 * 3600
+    assert 3.5 * 3600 < plan.total(normal, "ycsb") < 6 * 3600
     assert plan.total(test) < 20 * 60
 
 
@@ -72,14 +74,15 @@ def test_plan_items_have_the_keys_the_clients_report():
     keys = {item.key for task in tasks for item in task.items}
     for key in ("workloada/load", "workloadf/run", "noindex/check", "noindex/author_search/noindex",
                 "index/year_type_filter/mango", "index/year_type_filter/view",
-                "build/author/author_1", "build/author/view", "build/type_year/mango",
-                "noindex/compaction", "index/compaction", "index/writes",
-                "cold/point_read/primary", "cold/top_authors/view"):
+                "index/year_type_filter/index", "build/author/author_1", "build/author/view",
+                "build/author/authors_gin", "build/type_year/mango",
+                "build/type_year/type_year_btree", "noindex/compaction", "index/compaction",
+                "index/writes", "cold/point_read/primary", "cold/top_authors/view"):
         assert key in keys, key
     assert tasks[-1].action == "report"
     # One database at a time: every series of a database follows its start.
     starts = [t.args["database"] for t in tasks if t.action == "start" and t.part == "dblp"]
-    assert starts == ["mongodb", "couchdb"]
+    assert starts == ["mongodb", "couchdb", "postgres"]
 
 
 def test_cold_ycsb_restarts_between_load_and_run():

@@ -6,7 +6,7 @@
               (YCSB: over the repetitions; DBLP queries: over every execution,
               all parameters and repetitions)
   *_tables    the tables of each part, as text ready to show
-  charts      the charts of each part (MongoDB blue, CouchDB orange in all)
+  charts      the charts of each part (MongoDB blue, CouchDB orange, PostgreSQL green)
 """
 
 import math
@@ -17,14 +17,14 @@ from pathlib import Path
 
 KEYS = ("database", "workload", "variant", "phase", "operation", "cache", "metric", "unit")
 STATS = ("n", "median", "p95", "min", "max", "mean", "sd")
-DATABASES = ("mongodb", "couchdb")
-LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB"}
+DATABASES = ("mongodb", "couchdb", "postgres")
+LABELS = {"mongodb": "MongoDB", "couchdb": "CouchDB", "postgres": "PostgreSQL (baseline)"}
 QUERIES = ("point_read", "author_search", "year_type_filter", "per_year",
            "top_venues", "top_authors", "coauthors")
 VARIANTS = ("primary", "noindex", "index", "mango", "view")
 
-# Validated categorical pair (dataviz reference palette, slots 1-2; CVD ΔE 24.7).
-COLORS = {"mongodb": "#2a78d6", "couchdb": "#eb6834"}
+# Validated categorical triple (dataviz reference palette, slots 1-3).
+COLORS = {"mongodb": "#2a78d6", "couchdb": "#eb6834", "postgres": "#2f9e44"}
 SURFACE, INK, INK_2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 
 WORKLOADS = {

@@ -5,10 +5,10 @@
 
 For every workload: the benchmark database is emptied, loaded (YCSB load
 phase, every insert must succeed) and benchmarked (run phase; failed
-operations are reported, not fatal). The YCSB bindings,
-their settings (conf/*.properties) and the YCSB measurements are unchanged;
-only the host names differ, since the client reaches the databases on the
-Docker network.
+operations are reported, not fatal). The YCSB workload files and measurements
+are unchanged; only the connection settings differ (conf/*.properties for
+MongoDB and CouchDB, the environment for PostgreSQL), since the client reaches
+the databases on the Docker network.
 
 The YCSB exports go to <run>/ycsb/<workload>/<database>/<phase>-<rep>.json,
 and their measurements are added to <run>/results.csv.
@@ -34,7 +34,9 @@ YCSB_HOME = common.ROOT_DIR / "YCSB-0.17.0"
 CONF_DIR = common.ROOT_DIR / "conf"
 DATABASES = ("mongodb", "couchdb", "postgres")
 DEFAULT_WORKLOADS = ("workloada", "workloadb", "workloadc", "workloadd", "workloade", "workloadf")
-JDBC_LIB = Path("/opt/ycsb-jdbc/lib")
+POSTGRES_LIB = Path("/opt/ycsb-postgresql/lib")
+POSTGRES_BINDING = YCSB_HOME / "postgrenosql/target/postgrenosql-binding-0.17.0.jar"
+POSTGRES_CLIENT = "site.ycsb.postgrenosql.PostgreNoSQLDBClient"
 POSTGRES_SCHEMA = "ycsb_benchmark"
 EXPORTER = "site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter"
 STATUS = re.compile(r" \d+ sec: (\d+) operations")
@@ -67,11 +69,10 @@ def network_overrides(database):
         user, password = common.credentials("POSTGRES_USER", "POSTGRES_PASSWORD")
         host = os.environ.get("POSTGRES_HOST", "postgres:5432")
         return {
-            "db.driver": "org.postgresql.Driver",
-            "db.url": f"jdbc:postgresql://{host}/postgres?currentSchema={POSTGRES_SCHEMA}",
-            "db.user": user,
-            "db.passwd": password,
-            "db.batchsize": "0",
+            "postgrenosql.url": f"jdbc:postgresql://{host}/postgres?currentSchema={POSTGRES_SCHEMA}",
+            "postgrenosql.user": user,
+            "postgrenosql.passwd": password,
+            "postgrenosql.autocommit": "true",
         }
     properties = read_properties(CONF_DIR / f"{database}.properties")
     if database == "mongodb":
@@ -98,10 +99,9 @@ def reset_database(database):
         with psycopg.connect(host=host, port=int(port or 5432), dbname="postgres",
                              user=user, password=password) as connection:
             connection.execute(f"CREATE SCHEMA IF NOT EXISTS {POSTGRES_SCHEMA}")
-            fields = ", ".join(f"field{index} TEXT" for index in range(10))
-            connection.execute(f"CREATE TABLE IF NOT EXISTS {POSTGRES_SCHEMA}.usertable "
-                               f"(ycsb_key VARCHAR(255) PRIMARY KEY, {fields})")
-            connection.execute(f"TRUNCATE {POSTGRES_SCHEMA}.usertable")
+            connection.execute(f"DROP TABLE IF EXISTS {POSTGRES_SCHEMA}.usertable")
+            connection.execute(f"CREATE TABLE {POSTGRES_SCHEMA}.usertable "
+                               "(ycsb_key VARCHAR(255) PRIMARY KEY, ycsb_value JSONB NOT NULL)")
         return
     properties = read_properties(CONF_DIR / f"{database}.properties")
     if database == "mongodb":
@@ -132,8 +132,9 @@ def run_ycsb(phase, database, workload, prefix, records, operations, threads):
         overrides.write("".join(f"{key}={value}\n" for key, value in properties.items()))
         overrides.flush()
         if database == "postgres":
-            command = ["java", "-cp", str(JDBC_LIB / "*"), "site.ycsb.Client",
-                       "-db", "site.ycsb.db.JdbcDBClient", "-load" if phase == "load" else "-t"]
+            classpath = f"{POSTGRES_BINDING}:{POSTGRES_LIB / '*'}"
+            command = ["java", "-cp", classpath, "site.ycsb.Client",
+                       "-db", POSTGRES_CLIENT, "-load" if phase == "load" else "-t"]
         else:
             command = [str(YCSB_HOME / "bin" / "ycsb.sh"), phase, database]
         command += ["-s", "-P", str(workload)]

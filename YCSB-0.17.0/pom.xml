@@ -168,6 +168,7 @@ LICENSE file.
     <!-- no stress man ca va bien se passer -->
     <module>couchdb</module>
     <module>mongodb</module>
+    <module>postgrenosql</module>
   </modules>
 
   <build>

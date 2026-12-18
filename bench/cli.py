@@ -43,7 +43,8 @@ from bench.run import Session, dataset
 from dblp import common
 
 console = Console(highlight=False)
-YCSB_JARS = [common.ROOT_DIR / "YCSB-0.17.0" / binding / "target" for binding in ("mongodb", "couchdb")]
+YCSB_JARS = [common.ROOT_DIR / "YCSB-0.17.0" / binding / "target"
+             for binding in ("mongodb", "couchdb", "postgrenosql")]
 
 
 def stream(command):
@@ -113,7 +114,8 @@ def cmd_setup(args):
             common.die(f"could not create the CouchDB database {name} (HTTP {status})")
     common.log("Building YCSB (Maven, in the client container)...")
     stream(docker.compose("run", "--rm", "client", "mvn", "-q", "-f", "YCSB-0.17.0/pom.xml",
-                          "-Psource-run", "-pl", "site.ycsb:mongodb-binding,site.ycsb:couchdb-binding",
+                          "-Psource-run", "-pl",
+                          "site.ycsb:mongodb-binding,site.ycsb:couchdb-binding,site.ycsb:postgrenosql-binding",
                           "-am", "package", "-DskipTests"))
     common.log("Ready. Next: `uv run bench data`, `uv run bench load`, `uv run bench run test`.")
 
@@ -286,10 +288,10 @@ def cmd_run(args):
         if input("Start? [y/N] ").strip().lower() not in ("y", "yes", "o", "oui"):
             return
     if config["include_postgres"] and "ycsb" in config["run"]["parts"]:
-        jdbc_check = docker.compose("run", "--rm", "-T", "client", "test",
-                                    "-r", "/opt/ycsb-jdbc/lib/postgresql.jar")
-        if docker.run(jdbc_check, check=False).returncode:
-            common.log("Building the benchmark client with the PostgreSQL JDBC binding...")
+        postgres_check = docker.compose("run", "--rm", "-T", "client", "test",
+                                        "-r", "/opt/ycsb-postgresql/lib/postgresql.jar")
+        if docker.run(postgres_check, check=False).returncode:
+            common.log("Building the benchmark client with the PostgreSQL JSONB binding...")
             stream(docker.compose("--profile", "client", "build", "client"))
     execute(config, tasks)
 

@@ -33,7 +33,7 @@ REPORT = 20
 # YCSB, per record loaded and per operation (100,000 of each, 1 thread).
 YCSB_INSERT = {"mongodb": 0.00058, "couchdb": 0.00285, "postgres": 0.0015}
 YCSB_OPERATION = {
-    # Initial estimates from a local JDBC smoke run; the tracker adjusts them live.
+    # Initial estimates from the earlier smoke run; the tracker adjusts them live.
     "postgres": {"workloada": 0.0008, "workloadc": 0.00012},
     "mongodb": {"workloada": 0.00038, "workloadb": 0.00027, "workloadc": 0.00028,
                 "workloadd": 0.00028, "workloade": 0.00054, "workloadf": 0.00056},

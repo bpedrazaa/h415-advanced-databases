@@ -1,11 +1,13 @@
 # YCSB Document Database Benchmark
 
-Benchmark of two document databases, **MongoDB** and **CouchDB**, in two parts:
+Benchmark of **MongoDB**, **CouchDB** and **PostgreSQL 17**, in two parts:
 
 * **Part A — YCSB**: synthetic key-value workloads, with a customized
-  **YCSB 0.17.0** (only the core and these two bindings).
+  **YCSB 0.17.0** (the core and the MongoDB, CouchDB and PostgreNoSQL
+  bindings). PostgreSQL stores each record in a JSONB column.
 * **Part B — DBLP**: the publications of the DBLP bibliography, loaded
-  identically into both databases (see [Part B — DBLP](#part-b--dblp)).
+  into MongoDB and CouchDB, with a PostgreSQL baseline over the same
+  documents (see [Part B — DBLP](#part-b--dblp)).
 
 ---
 
@@ -18,7 +20,7 @@ advanced-databases/
 │   ├── .env.example            # settings (credentials, CPUs, memory): copy to .env
 │   ├── couchdb.ini             # CouchDB settings (shards, no automatic compaction)
 │   └── client/Dockerfile       # image of the benchmark client
-├── conf/                       # how YCSB connects to each database (client side)
+├── conf/                       # YCSB MongoDB and CouchDB settings (PostgreSQL uses docker/.env)
 │   ├── mongodb.properties
 │   └── couchdb.properties
 ├── analysis/
@@ -40,7 +42,7 @@ advanced-databases/
 ├── Makefile                    # optional shortcuts for `uv run bench ...`
 ├── dblp/                       # part B: DBLP conversion, sampling, loading and verification
 │   └── tests/
-└── YCSB-0.17.0/                # YCSB core + the mongodb and couchdb bindings
+└── YCSB-0.17.0/                # YCSB core + the mongodb, couchdb and postgrenosql bindings
 ```
 
 The three concerns are kept apart: **where** to run (`conf/`), **what** to run
@@ -658,7 +660,8 @@ One point of the scaling series therefore keeps the three databases together,
 and `analysis/scaling.py` plots them in the same panels.
 
 `uv run bench run custom` includes PostgreSQL in both selected parts by default.
-YCSB uses the JDBC binding and the PostgreSQL driver from the client image.
+YCSB uses the `postgrenosql` binding and the PostgreSQL driver from the client
+image; each record is one JSONB document.
 DBLP uses the same PostgreSQL baseline described above. Use
 `--without-postgres` for the document stores alone, or `bench postgres` to
 add the DBLP baseline to an existing DBLP run. The standard DBLP baseline
@@ -1221,11 +1224,13 @@ uv run bench test        # unit tests (pytest)
 
 # Changes from upstream YCSB 0.17.0
 
-* Only `core`, `binding-parent`, `distribution`, `mongodb` and `couchdb` are
-  kept (the `jdbc` and `postgrenosql` bindings are dropped);
-  `bin/bindings.properties` and the `distribution` module list only them.
+* Only `core`, `binding-parent`, `distribution`, `mongodb`, `couchdb` and
+  `postgrenosql` are kept (the `jdbc` binding is dropped);
+  `bin/bindings.properties` and the `distribution` module list them.
 * `mongodb/` — rewritten for the MongoDB Java driver 5.x.
 * `couchdb/` — new binding (CouchDB has no binding upstream).
+* `postgrenosql/`: binding source from upstream 0.17.0, with read and scan
+  over all fields fixed for the JSONB record and the PostgreSQL JDBC driver 42.7.9.
 * `bin/ycsb.sh` — fixed the build check (it reported a successful build as a
   failure) and the argument passing (arguments containing spaces were split).
 * Removed: `bin/ycsb` (Python 2 only), `.travis.yml`, and the unused logging

@@ -144,6 +144,55 @@ def test_status_text(tmp_path):
     assert "No run in progress" in progress.status(tmp_path / "none.json")
 
 
+# -- load ----------------------------------------------------------------------------------
+
+
+class FakeRunner:
+    """Records the client commands of load_dataset without Docker."""
+
+    def __init__(self):
+        self.calls = []
+        self.logs = []
+        self.client_dir = "results/test"
+
+    def start_only(self, database):
+        pass
+
+    def log(self, message):
+        self.logs.append(message)
+
+    def client(self, *args, capture=False):
+        self.calls.append(args)
+        if "bench.dataset" in args:
+            return '{"count": 1000}\n'
+        return ""
+
+    def run(self, command, capture=False):
+        pass
+
+
+def test_sample_load_ignores_a_matching_count(tmp_path, monkeypatch):
+    from bench import run as benchmark_run
+
+    jsonl = tmp_path / "dblp-random-1000.jsonl"
+    jsonl.write_text("{}\n", encoding="utf-8")
+    (tmp_path / "dblp-random-1000.manifest.json").write_text(
+        json.dumps({"total": 1000}), encoding="utf-8")
+    monkeypatch.setattr(benchmark_run.common, "dblp_dir", lambda: tmp_path)
+    settings = config.load("test")
+    settings["dblp"]["sample_size"] = 1000
+    runner = FakeRunner()
+
+    benchmark_run.load_dataset(runner, settings, force=False)
+
+    loaders = [args[1] for args in runner.calls if len(args) > 1
+               and str(args[1]).startswith("dblp/load_")]
+    assert loaders == ["dblp/load_mongodb.py", "dblp/load_couchdb.py",
+                       "dblp/load_postgres.py"]
+    assert not any("already holds" in message for message in runner.logs)
+    assert any("dblp/verify_load.py" in args for args in runner.calls)
+
+
 # -- host and Docker helpers --------------------------------------------------------------
 
 
@@ -154,6 +203,40 @@ def test_default_resources():
     small = docker.default_resources(4, 8 * 2 ** 30)
     assert small["DB_CPUSET"] == "2" and small["CLIENT_CPUSET"] == "3"
     assert docker.default_resources(2, 4 * 2 ** 30)["DB_CPUSET"] == "0-1"
+
+
+def resource_values(monkeypatch, env_file, environment):
+    monkeypatch.setattr(docker, "read_env_file", lambda path=None: dict(env_file))
+    for key in docker.RESOURCE_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    docker.compose_env.cache_clear()
+    try:
+        return docker.resources()
+    finally:
+        docker.compose_env.cache_clear()
+
+
+def test_resources_take_the_environment_over_docker_env(monkeypatch):
+    env_file = {"DB_CPUSET": "8-11", "DB_MEMORY": "4096m", "MONGO_CACHE_GB": "1.5",
+                "CLIENT_CPUSET": "12-15", "CLIENT_MEMORY": "2048m"}
+    values = resource_values(monkeypatch, env_file,
+                             {"DB_CPUSET": "4-5", "DB_MEMORY": "1024m"})
+    assert values == {"DB_CPUSET": "4-5", "DB_MEMORY": "1024m", "MONGO_CACHE_GB": "1.5",
+                      "CLIENT_CPUSET": "12-15", "CLIENT_MEMORY": "2048m"}
+
+
+def test_resources_fall_back_to_docker_env(monkeypatch):
+    env_file = {"DB_CPUSET": "4-5", "DB_MEMORY": "4096m", "MONGO_CACHE_GB": "1.5",
+                "CLIENT_CPUSET": "6-7", "CLIENT_MEMORY": "2048m"}
+    assert resource_values(monkeypatch, env_file, {}) == env_file
+
+
+def test_resources_fall_back_to_the_computed_defaults(monkeypatch):
+    monkeypatch.setattr(docker, "docker_info", lambda: (16, 13_602_238_464))
+    values = resource_values(monkeypatch, {}, {})
+    assert values == docker.default_resources(16, 13_602_238_464)
 
 
 def test_posix_tz():

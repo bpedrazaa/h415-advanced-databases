@@ -193,6 +193,9 @@ dblp.xml.gz
 dblp*.jsonl
 dblp*.jsonl.part
 dblp*.manifest.json
+dblp*.params.json
+final-samples.tar.gz
+final-samples.tar.gz.sha256
 
 ### Local settings of docker compose (credentials) ###
 docker/.env

@@ -304,7 +304,7 @@ def load_dataset(runner, config, force):
         output = runner.client("python", "-m", "bench.dataset", "--database", database,
                                "--target", target, capture=True)
         count = json.loads(output.strip().splitlines()[-1])["count"]
-        if count == manifest["total"] and not force:
+        if count == manifest["total"] and not force and not sample:
             runner.log(f"{database}: {target} already holds the {count:,} documents")
             continue
         if count and not force and not sample:

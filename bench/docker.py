@@ -107,9 +107,11 @@ def compose_env():
 
 
 def resources():
-    """The resources the containers get (configured or computed)."""
-    env = {**compose_env(), **read_env_file()}
-    return {key: env.get(key, "?") for key in RESOURCE_KEYS}
+    """The resources the containers get: environment, then docker/.env, then
+    computed defaults."""
+    env = compose_env()
+    configured = read_env_file()
+    return {key: env.get(key, configured.get(key, "?")) for key in RESOURCE_KEYS}
 
 
 def compose(*args):

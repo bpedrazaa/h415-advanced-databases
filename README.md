@@ -68,6 +68,10 @@ Docker sees.
    uv run bench analyze --open  # the same, and opens the report in a browser
    ```
 
+The final scaling series does not need the full DBLP dump: its four fixed
+samples are downloaded and verified by `uv run bench scaling --run`. After
+`uv run bench setup`, the series can run directly.
+
 `uv run bench test` runs the **unit tests** of the code, without Docker.
 `uv run bench run test` runs the **benchmark test mode**, on reduced data.
 They are different commands.
@@ -298,10 +302,25 @@ uv run bench scaling --run   # 1K, 10K, 100K and 1M, then the analysis
 uv run bench scaling         # series.csv, fits.csv, points.csv and scaling.png
 ```
 
-Every size preset uses one repetition, a random DBLP sample of that size and
+Every size preset uses one repetition, the fixed DBLP sample of that size and
 the DBLP steps `prepare`, `build` and `index`. The series is a scaling
 measurement, not the full `normal` run. Run the sizes in order: each point
 replaces the `dblp_sample` database.
+
+The four samples are data, not Git content. `bench scaling --run` verifies their
+three files per size before the first point, downloads `final-samples.tar.gz`
+from the GitHub Release `final-samples` when a file is missing or is a known
+legacy sample, extracts the twelve files into `DBLP_DIR` and checks the JSON
+Lines SHA-256 values, their manifests and their parameters. A file with another
+SHA-256 stops the command: remove it and run again to download the canonical
+file. Both machines must use the same four samples; the series does not need
+the full dump or `bench data`.
+
+The same command sets the final resource profile for its four points:
+`DB_CPUSET=4-5`, `CLIENT_CPUSET=6-7`, `DB_MEMORY=4096m`,
+`CLIENT_MEMORY=2048m`, `MONGO_CACHE_GB=1.5`. The profile overrides the process
+environment and `docker/.env` for the series, so no per-machine resource edit
+is needed. The metadata of each point records the effective values.
 
 The runs are filed under `results/<machine>/`; `--machine` selects the name.
 The analysis reads only that directory, keeps the latest run of each size and
@@ -370,11 +389,13 @@ Then run `bench setup` again.
 
 The images are pinned: `mongo:7.0.43`, `couchdb:3.5.2`, `postgres:17-alpine` and
 `benchmark-client:1`. Each database gets the same CPU set and a 4 GB memory
-limit, the client 2 GB, no swap; only the measured database runs. The runner
-computes the CPU sets and limits from what Docker sees when `docker/.env` does
-not set them. The values used are in `meta.txt`. A database cache can be warm,
-cold (the database is restarted before measuring) or both; `drop_caches` also
-empties the page cache. `meta.txt` records which mode was used.
+limit, the client 2 GB, no swap; only the measured database runs. Resource
+values come from the process environment, then `docker/.env`, then defaults
+computed from what Docker sees. `bench scaling --run` uses the fixed final
+profile for its points. The values used are in `meta.txt`. A database cache can
+be warm, cold (the database is restarted before measuring) or both;
+`drop_caches` also empties the page cache. `meta.txt` records which mode was
+used.
 
 MongoDB is pinned to 7.0: MongoDB 8.x refuses to start on Linux kernels 6.19
 and newer ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)).
@@ -386,8 +407,9 @@ uv run bench test
 ```
 
 The unit tests check the runner, the analysis, the DBLP conversion and
-verification, the presets and the YCSB helpers on tiny hand-written data. They
-need no Docker and no database. They do not measure anything.
+verification, the final samples, the presets and the YCSB helpers on tiny
+hand-written data. They need no Docker and no database. They do not measure
+anything.
 
 The YCSB binding tests need Java, Maven and the databases running, and are run
 from `YCSB-0.17.0/`:

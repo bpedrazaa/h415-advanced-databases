@@ -1,0 +1,12 @@
+Command line: -db site.ycsb.postgrenosql.PostgreNoSQLDBClient -t -s -P /bench/YCSB-0.17.0/workloads/workloada -P /tmp/tmpzt8z7x7x.properties -p recordcount=1000000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-12-18_20-43-28_ycsb/ycsb/workloada/postgres/run-1.json
+YCSB Client 0.17.0
+
+Loading workload...
+Starting test.
+2026-12-19 05:21:13:535 0 sec: 0 operations; est completion in 0 second 
+DBWrapper: report latency for each error is false and specific error codes to track for latency are: []
+2026-12-19 05:21:23:485 10 sec: 31277 operations; 3127.7 current ops/sec; est completion in 22 seconds [READ: Count=15498, Max=15975, Min=73, Avg=129.79, 90=173, 99=281, 99.9=719, 99.99=3157] [UPDATE: Count=15780, Max=88319, Min=298, Avg=483.98, 90=473, 99=1375, 99.9=15575, 99.99=63647] 
+2026-12-19 05:21:33:485 20 sec: 58559 operations; 2728.2 current ops/sec; est completion in 15 seconds [READ: Count=13630, Max=4267, Min=73, Avg=127.98, 90=175, 99=274, 99.9=416, 99.99=2901] [UPDATE: Count=13651, Max=16055, Min=299, Avg=599.94, 90=636, 99=6411, 99.9=13143, 99.99=15847] 
+2026-12-19 05:21:43:485 30 sec: 75897 operations; 1733.8 current ops/sec; est completion in 10 seconds [READ: Count=8735, Max=3383, Min=71, Avg=138.98, 90=210, 99=292, 99.9=495, 99.99=919] [UPDATE: Count=8603, Max=311807, Min=299, Avg=1016.51, 90=2203, 99=8311, 99.9=12367, 99.99=19791] 
+2026-12-19 05:21:53:485 40 sec: 79470 operations; 357.3 current ops/sec; est completion in 11 seconds [READ: Count=1783, Max=3639, Min=75, Avg=223.12, 90=281, 99=382, 99.9=656, 99.99=3639] [UPDATE: Count=1790, Max=31455, Min=393, Avg=5362.53, 90=10951, 99=16215, 99.9=25199, 99.99=31455] 
+2026-12-19 05:22:00:158 46 sec: 100000 operations; 3076.58 current ops/sec; [READ: Count=10178, Max=562, Min=71, Avg=119.9, 90=158, 99=264, 99.9=396, 99.99=558] [CLEANUP: Count=1, Max=311, Min=311, Avg=311, 90=311, 99=311, 99.9=311, 99.99=311] [UPDATE: Count=10352, Max=84287, Min=296, Avg=523.67, 90=492, 99=5659, 99.9=9967, 99.99=27487] 

@@ -1,0 +1,14 @@
+Command line: -db site.ycsb.postgrenosql.PostgreNoSQLDBClient -load -s -P /bench/YCSB-0.17.0/workloads/workloadf -P /tmp/tmp7_mzn4ma.properties -p recordcount=100000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-12-18_19-24-23_ycsb/ycsb/workloadf/postgres/load-1.json
+YCSB Client 0.17.0
+
+Loading workload...
+Starting test.
+2026-12-18 20:39:10:949 0 sec: 0 operations; est completion in 0 second 
+DBWrapper: report latency for each error is false and specific error codes to track for latency are: []
+2026-12-18 20:39:20:899 10 sec: 20687 operations; 2068.7 current ops/sec; est completion in 39 seconds [INSERT: Count=20688, Max=117631, Min=303, Avg=468.4, 90=618, 99=707, 99.9=1999, 99.99=16687] 
+2026-12-18 20:39:30:899 20 sec: 31542 operations; 1085.39 current ops/sec; est completion in 44 seconds [INSERT: Count=10854, Max=194303, Min=304, Avg=917.43, 90=1123, 99=7043, 99.9=11039, 99.99=41279] 
+2026-12-18 20:39:40:899 30 sec: 36177 operations; 463.55 current ops/sec; est completion in 53 seconds [INSERT: Count=4635, Max=29535, Min=319, Avg=2152.61, 90=6315, 99=10743, 99.9=17871, 99.99=29535] 
+2026-12-18 20:39:50:899 40 sec: 43898 operations; 772.02 current ops/sec; est completion in 52 seconds [INSERT: Count=7722, Max=98879, Min=302, Avg=1291.84, 90=2589, 99=14127, 99.9=19455, 99.99=29055] 
+2026-12-18 20:40:00:899 50 sec: 64939 operations; 2104.31 current ops/sec; est completion in 27 seconds [INSERT: Count=21040, Max=38207, Min=302, Avg=472.79, 90=621, 99=1209, 99.9=2441, 99.99=17791] 
+2026-12-18 20:40:10:899 60 sec: 86563 operations; 2162.4 current ops/sec; est completion in 10 seconds [INSERT: Count=21625, Max=40735, Min=293, Avg=460.35, 90=615, 99=665, 99.9=859, 99.99=21983] 
+2026-12-18 20:40:17:005 66 sec: 100000 operations; 2200.26 current ops/sec; [CLEANUP: Count=1, Max=314, Min=314, Avg=314, 90=314, 99=314, 99.9=314, 99.99=314] [INSERT: Count=13436, Max=41311, Min=301, Avg=452.41, 90=613, 99=663, 99.9=1284, 99.99=17855] 

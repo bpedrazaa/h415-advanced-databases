@@ -1,0 +1,21 @@
+group,compared,unit,better_is,mongodb,mongodb_variant,couchdb,couchdb_variant,postgres,postgres_variant,winner,runner_up,ratio,consistency,consistency_detail
+"YCSB, run phase: throughput","Workload A: 50% reads, 50% updates",ops/s,higher,1724.1676580630701,,304.14642825641977,,2142.5663659931865,,postgres,mongodb,1.243,single measurement,1 measurement each
+"YCSB, run phase: throughput","Workload B: 95% reads, 5% updates",ops/s,higher,5329.638117571817,,856.1057461817684,,9418.856550814731,,postgres,mongodb,1.767,single measurement,1 measurement each
+"YCSB, run phase: throughput",Workload C: 100% reads,ops/s,higher,7153.587524143358,,1085.7881193063986,,11611.704598235021,,postgres,mongodb,1.623,single measurement,1 measurement each
+"YCSB, run phase: throughput","Workload D: 95% reads of the latest records, 5% inserts",ops/s,higher,5705.808513066301,,928.6948123107784,,9682.416731216112,,postgres,mongodb,1.697,single measurement,1 measurement each
+"YCSB, run phase: throughput","Workload E: 95% short scans, 5% inserts",ops/s,higher,1881.5029445521081,,163.3231691881042,,865.695932960507,,mongodb,postgres,2.173,single measurement,1 measurement each
+"YCSB, run phase: throughput","Workload F: 50% reads, 50% read-modify-writes",ops/s,higher,1389.564371569513,,246.17687315982786,,3489.1835310537335,,postgres,mongodb,2.511,single measurement,1 measurement each
+"YCSB, load phase: throughput","Insert 1,000,000 records (every load of the run)",ops/s,higher,1600.2924307018318,,240.47456994369102,,1543.2704642156727,,equal,postgres,1.037,,
+DBLP queries with indexes (warm cache),point_read: the document with a given key,ms,lower,0.2735825037234463,primary,1.5582854975946248,primary,0.1842694982769899,primary,postgres,mongodb,1.485,clear,100/100 parameters
+DBLP queries with indexes (warm cache),author_search: the publications of an author,ms,lower,0.3998199972556904,index,2.9386969981715083,view,0.25920799816958606,index,postgres,mongodb,1.542,mostly,16/20 parameters
+DBLP queries with indexes (warm cache),year_type_filter: the publications of a type between two years,ms,lower,2.151105996745173,index,56.36657949798973,mango,3.000121498189401,index,mongodb,postgres,1.395,mostly,19/20 parameters
+DBLP queries with indexes (warm cache),per_year: number of publications per year,ms,lower,734.2717350111343,index,30.62896800111048,view,70.60212199576199,index,couchdb,postgres,2.305,single measurement,1 measurement each
+DBLP queries with indexes (warm cache),top_venues: the 20 venues with most publications,ms,lower,1154.0588490024675,index,1124.3122579908231,view,70.56743100110907,index,postgres,couchdb,15.932,single measurement,1 measurement each
+DBLP queries with indexes (warm cache),top_authors: the 20 authors with most publications,ms,lower,8162.342228999478,index,35679.529157001525,view,4695.616676006466,index,postgres,mongodb,1.738,single measurement,1 measurement each
+DBLP queries with indexes (warm cache),coauthors: the co-authors of an author,ms,lower,0.568440998904407,index,2.912201998697128,view,14.274343498982489,index,mongodb,couchdb,5.123,clear,20/20 parameters
+DBLP: what the indexes cost,Build every secondary index (one after the other),s,lower,8.0554001720011,3 indexes,538.3534453870088,5 indexes,11.188791539010708,4 indexes,mongodb,postgres,1.389,,
+DBLP: what the indexes cost,Disk after compaction: the data,bytes,lower,249675776.0,,738521502.0,,679387136.0,,mongodb,postgres,2.721,,
+DBLP: what the indexes cost,Disk after compaction: data + indexes,bytes,lower,303632384.0,,2140743121.0,,788316160.0,,mongodb,postgres,2.596,,
+"DBLP writes: one batch of documents, with the indexes","Insert 1,000 documents",ms,lower,96.75808499741834,,1050.6958309997572,write + view refresh,36.77010998944752,,postgres,mongodb,2.631,single measurement,1 measurement each
+"DBLP writes: one batch of documents, with the indexes","Update 1,000 documents",ms,lower,43.65678000613116,,865.0067819980904,write + view refresh,31.044752991874702,,postgres,mongodb,1.406,single measurement,1 measurement each
+"DBLP writes: one batch of documents, with the indexes","Delete 1,000 documents",ms,lower,25.324361995444633,,776.4266200101702,write + view refresh,4.584087000694126,,postgres,mongodb,5.524,single measurement,1 measurement each

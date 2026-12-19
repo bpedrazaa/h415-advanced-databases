@@ -1,0 +1,12 @@
+Command line: -db site.ycsb.postgrenosql.PostgreNoSQLDBClient -load -s -P /bench/YCSB-0.17.0/workloads/workloada -P /tmp/tmp7bkjxrlz.properties -p recordcount=100000 -p operationcount=100000 -threads 1 -p exporter=site.ycsb.measurements.exporter.JSONArrayMeasurementsExporter -p exportfile=/bench/results/2026-12-18_19-24-23_ycsb/ycsb/workloada/postgres/load-1.json
+YCSB Client 0.17.0
+
+Loading workload...
+Starting test.
+2026-12-18 20:32:26:139 0 sec: 0 operations; est completion in 0 second 
+DBWrapper: report latency for each error is false and specific error codes to track for latency are: []
+2026-12-18 20:32:36:083 10 sec: 21806 operations; 2180.6 current ops/sec; est completion in 36 seconds [INSERT: Count=21809, Max=19903, Min=300, Avg=443.57, 90=615, 99=688, 99.9=2759, 99.99=6291] 
+2026-12-18 20:32:46:083 20 sec: 43209 operations; 2140.3 current ops/sec; est completion in 27 seconds [INSERT: Count=21400, Max=35967, Min=301, Avg=464.31, 90=622, 99=1029, 99.9=1797, 99.99=17999] 
+2026-12-18 20:32:56:083 30 sec: 66036 operations; 2282.7 current ops/sec; est completion in 16 seconds [INSERT: Count=22827, Max=50047, Min=296, Avg=435.56, 90=610, 99=667, 99.9=863, 99.99=16895] 
+2026-12-18 20:33:06:083 40 sec: 87464 operations; 2142.8 current ops/sec; est completion in 6 second [INSERT: Count=21428, Max=17823, Min=299, Avg=464.74, 90=618, 99=673, 99.9=1234, 99.99=17631] 
+2026-12-18 20:33:11:579 45 sec: 100000 operations; 2280.93 current ops/sec; [CLEANUP: Count=1, Max=351, Min=351, Avg=351, 90=351, 99=351, 99.9=351, 99.99=351] [INSERT: Count=12536, Max=17663, Min=299, Avg=436.53, 90=612, 99=665, 99.9=796, 99.99=5927] 

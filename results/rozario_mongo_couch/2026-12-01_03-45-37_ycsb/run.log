@@ -1,0 +1,60 @@
+[03:45:37] YCSB run (custom): G:\Projects\advanced-databases\results\2026-12-01_03-45-37_ycsb
+openjdk version "21.0.12.1" 2026-08-18 LTS
+OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+[03:45:37] Step 1/30: YCSB · start MongoDB
+[03:45:43] Step 2/30: YCSB · rep 1/3 · MongoDB · workloada
+[03:45:44] [1] workloada on mongodb (warm): reset
+[03:45:44] [1] workloada on mongodb (warm): load (1,000,000 records)
+[03:57:54] [1] workloada on mongodb (warm): run (100,000 operations)
+[03:58:37] Step 3/30: YCSB · rep 1/3 · MongoDB · workloadc
+[03:58:38] [1] workloadc on mongodb (warm): reset
+[03:58:38] [1] workloadc on mongodb (warm): load (1,000,000 records)
+[04:10:42] [1] workloadc on mongodb (warm): run (100,000 operations)
+[04:11:04] Step 4/30: YCSB · start CouchDB
+[04:11:11] Step 5/30: YCSB · rep 1/3 · CouchDB · workloada
+[04:11:11] [1] workloada on couchdb (warm): reset
+[04:11:11] [1] workloada on couchdb (warm): load (1,000,000 records)
+[05:32:10] [1] workloada on couchdb (warm): run (100,000 operations)
+[05:39:46] Step 6/30: YCSB · rep 1/3 · CouchDB · workloadc
+[05:39:47] [1] workloadc on couchdb (warm): reset
+[05:39:47] [1] workloadc on couchdb (warm): load (1,000,000 records)
+[07:00:03] [1] workloadc on couchdb (warm): run (100,000 operations)
+[07:02:39] Step 7/30: YCSB · start CouchDB
+[07:02:40] Step 8/30: YCSB · rep 2/3 · CouchDB · workloada
+[07:02:40] [2] workloada on couchdb (warm): reset
+[07:02:41] [2] workloada on couchdb (warm): load (1,000,000 records)
+[08:23:03] [2] workloada on couchdb (warm): run (100,000 operations)
+[08:30:40] Step 9/30: YCSB · rep 2/3 · CouchDB · workloadc
+[08:30:41] [2] workloadc on couchdb (warm): reset
+[08:30:41] [2] workloadc on couchdb (warm): load (1,000,000 records)
+[09:50:58] [2] workloadc on couchdb (warm): run (100,000 operations)
+[09:53:33] Step 10/30: YCSB · start MongoDB
+[09:53:40] Step 11/30: YCSB · rep 2/3 · MongoDB · workloada
+[09:53:41] [2] workloada on mongodb (warm): reset
+[09:53:41] [2] workloada on mongodb (warm): load (1,000,000 records)
+[10:05:49] [2] workloada on mongodb (warm): run (100,000 operations)
+[10:06:32] Step 12/30: YCSB · rep 2/3 · MongoDB · workloadc
+[10:06:33] [2] workloadc on mongodb (warm): reset
+[10:06:33] [2] workloadc on mongodb (warm): load (1,000,000 records)
+[10:18:35] [2] workloadc on mongodb (warm): run (100,000 operations)
+[10:18:57] Step 13/30: YCSB · start MongoDB
+[10:18:58] Step 14/30: YCSB · rep 3/3 · MongoDB · workloada
+[10:18:59] [3] workloada on mongodb (warm): reset
+[10:18:59] [3] workloada on mongodb (warm): load (1,000,000 records)
+[10:31:04] [3] workloada on mongodb (warm): run (100,000 operations)
+[10:31:47] Step 15/30: YCSB · rep 3/3 · MongoDB · workloadc
+[10:31:47] [3] workloadc on mongodb (warm): reset
+[10:31:47] [3] workloadc on mongodb (warm): load (1,000,000 records)
+[10:43:52] [3] workloadc on mongodb (warm): run (100,000 operations)
+[10:44:14] Step 16/30: YCSB · start CouchDB
+[10:44:20] Step 17/30: YCSB · rep 3/3 · CouchDB · workloada
+[10:44:21] [3] workloada on couchdb (warm): reset
+[10:44:22] [3] workloada on couchdb (warm): load (1,000,000 records)
+[12:04:43] [3] workloada on couchdb (warm): run (100,000 operations)
+[12:12:17] Step 18/30: YCSB · rep 3/3 · CouchDB · workloadc
+[12:12:18] [3] workloadc on couchdb (warm): reset
+[12:12:19] [3] workloadc on couchdb (warm): load (1,000,000 records)
+[13:32:51] [3] workloadc on couchdb (warm): run (100,000 operations)
+[13:35:28] Step 19/30: YCSB · report
+[13:35:29] Report: G:\Projects\advanced-databases\results\2026-12-01_03-45-37_report\report.html

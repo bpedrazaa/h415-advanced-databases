@@ -1,0 +1,15 @@
+2026-12-19T05:20:58.618+0000	connected to: mongodb://mongodb:27017/
+2026-12-19T05:20:58.618+0000	dropping: `dblp_sample.publications`
+2026-12-19T05:21:01.618+0000	[##......................] dblp_sample.publications	39.6MB/421MB (9.4%)
+2026-12-19T05:21:04.618+0000	[####....................] dblp_sample.publications	80.3MB/421MB (19.1%)
+2026-12-19T05:21:07.618+0000	[######..................] dblp_sample.publications	110MB/421MB (26.2%)
+2026-12-19T05:21:10.618+0000	[########................] dblp_sample.publications	151MB/421MB (35.8%)
+2026-12-19T05:21:13.619+0000	[##########..............] dblp_sample.publications	179MB/421MB (42.6%)
+2026-12-19T05:21:16.619+0000	[############............] dblp_sample.publications	215MB/421MB (51.1%)
+2026-12-19T05:21:19.618+0000	[#############...........] dblp_sample.publications	241MB/421MB (57.4%)
+2026-12-19T05:21:22.618+0000	[###############.........] dblp_sample.publications	275MB/421MB (65.4%)
+2026-12-19T05:21:25.619+0000	[#################.......] dblp_sample.publications	311MB/421MB (73.8%)
+2026-12-19T05:21:28.618+0000	[####################....] dblp_sample.publications	351MB/421MB (83.5%)
+2026-12-19T05:21:31.618+0000	[######################..] dblp_sample.publications	388MB/421MB (92.3%)
+2026-12-19T05:21:34.066+0000	[########################] dblp_sample.publications	421MB/421MB (100.0%)
+2026-12-19T05:21:34.066+0000	1000000 document(s) imported successfully. 0 document(s) failed to import.

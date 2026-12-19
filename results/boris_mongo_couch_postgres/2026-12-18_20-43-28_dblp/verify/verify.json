@@ -1,0 +1,102 @@
+{
+  "counts": [
+    {
+      "check": "type: article",
+      "manifest": 508252,
+      "mongodb": 508252,
+      "couchdb": 508252,
+      "postgres": 508252
+    },
+    {
+      "check": "type: inproceedings",
+      "manifest": 452521,
+      "mongodb": 452521,
+      "couchdb": 452521,
+      "postgres": 452521
+    },
+    {
+      "check": "type: proceedings",
+      "manifest": 7467,
+      "mongodb": 7467,
+      "couchdb": 7467,
+      "postgres": 7467
+    },
+    {
+      "check": "type: book",
+      "manifest": 2599,
+      "mongodb": 2599,
+      "couchdb": 2599,
+      "postgres": 2599
+    },
+    {
+      "check": "type: incollection",
+      "manifest": 7967,
+      "mongodb": 7967,
+      "couchdb": 7967,
+      "postgres": 7967
+    },
+    {
+      "check": "type: phdthesis",
+      "manifest": 17999,
+      "mongodb": 17999,
+      "couchdb": 17999,
+      "postgres": 17999
+    },
+    {
+      "check": "type: mastersthesis",
+      "manifest": 7,
+      "mongodb": 7,
+      "couchdb": 7,
+      "postgres": 7
+    },
+    {
+      "check": "type: data",
+      "manifest": 3188,
+      "mongodb": 3188,
+      "couchdb": 3188,
+      "postgres": 3188
+    },
+    {
+      "check": "total",
+      "manifest": 1000000,
+      "mongodb": 1000000,
+      "couchdb": 1000000,
+      "postgres": 1000000
+    },
+    {
+      "check": "year: integer",
+      "manifest": 999685,
+      "mongodb": 999685,
+      "couchdb": 999685,
+      "postgres": 999685
+    },
+    {
+      "check": "year: absent",
+      "manifest": 315,
+      "mongodb": 315,
+      "couchdb": 315,
+      "postgres": 315
+    }
+  ],
+  "counts_ok": true,
+  "sample": {
+    "size": 1000,
+    "seed": 415,
+    "mongodb": {
+      "identical": 1000,
+      "missing": [],
+      "different": {}
+    },
+    "couchdb": {
+      "identical": 1000,
+      "missing": [],
+      "different": {}
+    },
+    "postgres": {
+      "identical": 1000,
+      "missing": [],
+      "different": {}
+    }
+  },
+  "sample_ok": true
+}

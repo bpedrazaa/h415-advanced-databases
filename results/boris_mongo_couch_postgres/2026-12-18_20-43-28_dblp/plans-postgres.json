@@ -1,0 +1,451 @@
+{
+  "index": {
+    "point_read/primary": [
+      {
+        "Plan": {
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "publications_pkey",
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 0.42,
+          "Total Cost": 8.44,
+          "Plan Rows": 1,
+          "Plan Width": 512,
+          "Index Cond": "(id = 'reference/icsec/Austin10'::text)"
+        }
+      }
+    ],
+    "author_search/index": [
+      {
+        "Plan": {
+          "Node Type": "Bitmap Heap Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 86.23,
+          "Total Cost": 27856.24,
+          "Plan Rows": 10000,
+          "Plan Width": 512,
+          "Recheck Cond": "((doc -> 'author'::text) @> jsonb_build_array('Mingkai Tong'::text))",
+          "Plans": [
+            {
+              "Node Type": "Bitmap Index Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Index Name": "authors_gin",
+              "Startup Cost": 0.0,
+              "Total Cost": 83.73,
+              "Plan Rows": 10000,
+              "Plan Width": 0,
+              "Index Cond": "((doc -> 'author'::text) @> jsonb_build_array('Mingkai Tong'::text))"
+            }
+          ]
+        }
+      }
+    ],
+    "year_type_filter/index": [
+      {
+        "Plan": {
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "type_year_btree",
+          "Relation Name": "publications",
+          "Alias": "publications",
+          "Startup Cost": 0.42,
+          "Total Cost": 237.28,
+          "Plan Rows": 64,
+          "Plan Width": 512,
+          "Index Cond": "((type = 'phdthesis'::text) AND (year >= '1986'::smallint) AND (year <= '1987'::smallint))"
+        }
+      }
+    ],
+    "per_year/index": [
+      {
+        "Plan": {
+          "Node Type": "Aggregate",
+          "Strategy": "Sorted",
+          "Partial Mode": "Finalize",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 1000.45,
+          "Total Cost": 18174.55,
+          "Plan Rows": 74,
+          "Plan Width": 12,
+          "Group Key": [
+            "year"
+          ],
+          "Plans": [
+            {
+              "Node Type": "Gather Merge",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 1000.45,
+              "Total Cost": 18173.07,
+              "Plan Rows": 148,
+              "Plan Width": 12,
+              "Workers Planned": 2,
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Strategy": "Sorted",
+                  "Partial Mode": "Partial",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 0.42,
+                  "Total Cost": 17155.96,
+                  "Plan Rows": 74,
+                  "Plan Width": 12,
+                  "Group Key": [
+                    "year"
+                  ],
+                  "Plans": [
+                    {
+                      "Node Type": "Index Only Scan",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": true,
+                      "Async Capable": false,
+                      "Scan Direction": "Forward",
+                      "Index Name": "year_btree",
+                      "Relation Name": "publications",
+                      "Alias": "publications",
+                      "Startup Cost": 0.42,
+                      "Total Cost": 15072.37,
+                      "Plan Rows": 416570,
+                      "Plan Width": 4,
+                      "Index Cond": "(year IS NOT NULL)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "top_venues/index": [
+      {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 19919.04,
+          "Total Cost": 19919.09,
+          "Plan Rows": 20,
+          "Plan Width": 53,
+          "Plans": [
+            {
+              "Node Type": "Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 19919.04,
+              "Total Cost": 19934.58,
+              "Plan Rows": 6217,
+              "Plan Width": 53,
+              "Sort Key": [
+                "(count(*)) DESC",
+                "venue COLLATE \"C\""
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Strategy": "Sorted",
+                  "Partial Mode": "Finalize",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 1000.45,
+                  "Total Cost": 19753.61,
+                  "Plan Rows": 6217,
+                  "Plan Width": 53,
+                  "Group Key": [
+                    "venue"
+                  ],
+                  "Plans": [
+                    {
+                      "Node Type": "Gather Merge",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Startup Cost": 1000.45,
+                      "Total Cost": 19629.27,
+                      "Plan Rows": 12434,
+                      "Plan Width": 21,
+                      "Workers Planned": 2,
+                      "Plans": [
+                        {
+                          "Node Type": "Aggregate",
+                          "Strategy": "Sorted",
+                          "Partial Mode": "Partial",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Startup Cost": 0.42,
+                          "Total Cost": 17194.05,
+                          "Plan Rows": 6217,
+                          "Plan Width": 21,
+                          "Group Key": [
+                            "venue"
+                          ],
+                          "Plans": [
+                            {
+                              "Node Type": "Index Only Scan",
+                              "Parent Relationship": "Outer",
+                              "Parallel Aware": true,
+                              "Async Capable": false,
+                              "Scan Direction": "Forward",
+                              "Index Name": "venue_btree",
+                              "Relation Name": "publications",
+                              "Alias": "publications",
+                              "Startup Cost": 0.42,
+                              "Total Cost": 15096.81,
+                              "Plan Rows": 407014,
+                              "Plan Width": 13,
+                              "Index Cond": "(venue IS NOT NULL)"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "top_authors/index": [
+      {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 8838458.19,
+          "Total Cost": 8838458.24,
+          "Plan Rows": 20,
+          "Plan Width": 72,
+          "Plans": [
+            {
+              "Node Type": "Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 8838458.19,
+              "Total Cost": 8838458.69,
+              "Plan Rows": 200,
+              "Plan Width": 72,
+              "Sort Key": [
+                "(count(*)) DESC",
+                "a.value COLLATE \"C\""
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Strategy": "Hashed",
+                  "Partial Mode": "Simple",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 8838450.87,
+                  "Total Cost": 8838452.87,
+                  "Plan Rows": 200,
+                  "Plan Width": 72,
+                  "Group Key": [
+                    "a.value"
+                  ],
+                  "Planned Partitions": 0,
+                  "Plans": [
+                    {
+                      "Node Type": "Unique",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Startup Cost": 6.0,
+                      "Total Cost": 7338450.87,
+                      "Plan Rows": 100000000,
+                      "Plan Width": 56,
+                      "Plans": [
+                        {
+                          "Node Type": "Incremental Sort",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Startup Cost": 6.0,
+                          "Total Cost": 6838450.87,
+                          "Plan Rows": 100000000,
+                          "Plan Width": 56,
+                          "Sort Key": [
+                            "p.id",
+                            "a.value"
+                          ],
+                          "Presorted Key": [
+                            "p.id"
+                          ],
+                          "Plans": [
+                            {
+                              "Node Type": "Nested Loop",
+                              "Parent Relationship": "Outer",
+                              "Parallel Aware": false,
+                              "Async Capable": false,
+                              "Join Type": "Inner",
+                              "Startup Cost": 0.43,
+                              "Total Cost": 2246522.77,
+                              "Plan Rows": 100000000,
+                              "Plan Width": 56,
+                              "Inner Unique": false,
+                              "Plans": [
+                                {
+                                  "Node Type": "Index Scan",
+                                  "Parent Relationship": "Outer",
+                                  "Parallel Aware": false,
+                                  "Async Capable": false,
+                                  "Scan Direction": "Forward",
+                                  "Index Name": "publications_pkey",
+                                  "Relation Name": "publications",
+                                  "Alias": "p",
+                                  "Startup Cost": 0.42,
+                                  "Total Cost": 246522.77,
+                                  "Plan Rows": 1000000,
+                                  "Plan Width": 536
+                                },
+                                {
+                                  "Node Type": "Function Scan",
+                                  "Parent Relationship": "Inner",
+                                  "Parallel Aware": false,
+                                  "Async Capable": false,
+                                  "Function Name": "jsonb_array_elements_text",
+                                  "Alias": "a",
+                                  "Startup Cost": 0.01,
+                                  "Total Cost": 1.0,
+                                  "Plan Rows": 100,
+                                  "Plan Width": 32
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "JIT": {
+          "Functions": 9,
+          "Options": {
+            "Inlining": true,
+            "Optimization": true,
+            "Expressions": true,
+            "Deforming": true
+          }
+        }
+      }
+    ],
+    "coauthors/index": [
+      {
+        "Plan": {
+          "Node Type": "Aggregate",
+          "Strategy": "Hashed",
+          "Partial Mode": "Simple",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 79956.25,
+          "Total Cost": 79958.25,
+          "Plan Rows": 200,
+          "Plan Width": 40,
+          "Group Key": [
+            "a.value"
+          ],
+          "Planned Partitions": 0,
+          "Plans": [
+            {
+              "Node Type": "Aggregate",
+              "Strategy": "Hashed",
+              "Partial Mode": "Simple",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 55206.25,
+              "Total Cost": 65106.25,
+              "Plan Rows": 990000,
+              "Plan Width": 56,
+              "Group Key": [
+                "p.id",
+                "a.value"
+              ],
+              "Planned Partitions": 0,
+              "Plans": [
+                {
+                  "Node Type": "Nested Loop",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Join Type": "Inner",
+                  "Startup Cost": 86.24,
+                  "Total Cost": 50256.25,
+                  "Plan Rows": 990000,
+                  "Plan Width": 56,
+                  "Inner Unique": false,
+                  "Plans": [
+                    {
+                      "Node Type": "Bitmap Heap Scan",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "publications",
+                      "Alias": "p",
+                      "Startup Cost": 86.23,
+                      "Total Cost": 27856.24,
+                      "Plan Rows": 10000,
+                      "Plan Width": 536,
+                      "Recheck Cond": "((doc -> 'author'::text) @> jsonb_build_array('Mingkai Tong'::text))",
+                      "Plans": [
+                        {
+                          "Node Type": "Bitmap Index Scan",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Index Name": "authors_gin",
+                          "Startup Cost": 0.0,
+                          "Total Cost": 83.73,
+                          "Plan Rows": 10000,
+                          "Plan Width": 0,
+                          "Index Cond": "((doc -> 'author'::text) @> jsonb_build_array('Mingkai Tong'::text))"
+                        }
+                      ]
+                    },
+                    {
+                      "Node Type": "Function Scan",
+                      "Parent Relationship": "Inner",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Function Name": "jsonb_array_elements_text",
+                      "Alias": "a",
+                      "Startup Cost": 0.01,
+                      "Total Cost": 1.25,
+                      "Plan Rows": 99,
+                      "Plan Width": 32,
+                      "Filter": "(value <> 'Mingkai Tong'::text)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

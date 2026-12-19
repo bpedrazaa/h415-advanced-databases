@@ -1,0 +1,81 @@
+[19:24:23] YCSB run (custom): /home/bpedrazaa/masters/studies/2026-2027/q1/h415/project/advanced-databases/results/2026-12-18_19-24-23_ycsb
+openjdk version "21.0.12.1" 2026-08-18 LTS
+OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+[19:24:23] Step 1/37: YCSB · start MongoDB
+[19:24:29] Step 2/37: YCSB · rep 1/1 · MongoDB · workloada
+[19:24:30] [1] workloada on mongodb (warm): reset
+[19:24:30] [1] workloada on mongodb (warm): load (100,000 records)
+[19:25:24] [1] workloada on mongodb (warm): run (100,000 operations)
+[19:26:04] Step 3/37: YCSB · rep 1/1 · MongoDB · workloadb
+[19:26:05] [1] workloadb on mongodb (warm): reset
+[19:26:05] [1] workloadb on mongodb (warm): load (100,000 records)
+[19:26:57] [1] workloadb on mongodb (warm): run (100,000 operations)
+[19:27:14] Step 4/37: YCSB · rep 1/1 · MongoDB · workloadc
+[19:27:14] [1] workloadc on mongodb (warm): reset
+[19:27:15] [1] workloadc on mongodb (warm): load (100,000 records)
+[19:28:08] [1] workloadc on mongodb (warm): run (100,000 operations)
+[19:28:22] Step 5/37: YCSB · rep 1/1 · MongoDB · workloadd
+[19:28:22] [1] workloadd on mongodb (warm): reset
+[19:28:22] [1] workloadd on mongodb (warm): load (100,000 records)
+[19:29:15] [1] workloadd on mongodb (warm): run (100,000 operations)
+[19:29:33] Step 6/37: YCSB · rep 1/1 · MongoDB · workloade
+[19:29:33] [1] workloade on mongodb (warm): reset
+[19:29:33] [1] workloade on mongodb (warm): load (100,000 records)
+[19:30:30] [1] workloade on mongodb (warm): run (100,000 operations)
+[19:31:18] Step 7/37: YCSB · rep 1/1 · MongoDB · workloadf
+[19:31:19] [1] workloadf on mongodb (warm): reset
+[19:31:19] [1] workloadf on mongodb (warm): load (100,000 records)
+[19:32:13] [1] workloadf on mongodb (warm): run (100,000 operations)
+[19:33:02] Step 8/37: YCSB · start CouchDB
+[19:33:08] Step 9/37: YCSB · rep 1/1 · CouchDB · workloada
+[19:33:08] [1] workloada on couchdb (warm): reset
+[19:33:09] [1] workloada on couchdb (warm): load (100,000 records)
+[19:38:43] [1] workloada on couchdb (warm): run (100,000 operations)
+[19:43:29] Step 10/37: YCSB · rep 1/1 · CouchDB · workloadb
+[19:43:30] [1] workloadb on couchdb (warm): reset
+[19:43:30] [1] workloadb on couchdb (warm): load (100,000 records)
+[19:49:23] [1] workloadb on couchdb (warm): run (100,000 operations)
+[19:51:11] Step 11/37: YCSB · rep 1/1 · CouchDB · workloadc
+[19:51:11] [1] workloadc on couchdb (warm): reset
+[19:51:11] [1] workloadc on couchdb (warm): load (100,000 records)
+[19:56:49] [1] workloadc on couchdb (warm): run (100,000 operations)
+[19:58:14] Step 12/37: YCSB · rep 1/1 · CouchDB · workloadd
+[19:58:15] [1] workloadd on couchdb (warm): reset
+[19:58:15] [1] workloadd on couchdb (warm): load (100,000 records)
+[20:03:45] [1] workloadd on couchdb (warm): run (100,000 operations)
+[20:05:26] Step 13/37: YCSB · rep 1/1 · CouchDB · workloade
+[20:05:26] [1] workloade on couchdb (warm): reset
+[20:05:26] [1] workloade on couchdb (warm): load (100,000 records)
+[20:11:11] [1] workloade on couchdb (warm): run (100,000 operations)
+[20:21:03] Step 14/37: YCSB · rep 1/1 · CouchDB · workloadf
+[20:21:04] [1] workloadf on couchdb (warm): reset
+[20:21:04] [1] workloadf on couchdb (warm): load (100,000 records)
+[20:26:33] [1] workloadf on couchdb (warm): run (100,000 operations)
+[20:32:18] Step 15/37: YCSB · start PostgreSQL
+[20:32:25] Step 16/37: YCSB · rep 1/1 · PostgreSQL · workloada
+[20:32:25] [1] workloada on postgres (warm): reset
+[20:32:25] [1] workloada on postgres (warm): load (100,000 records)
+[20:33:11] [1] workloada on postgres (warm): run (100,000 operations)
+[20:33:37] Step 17/37: YCSB · rep 1/1 · PostgreSQL · workloadb
+[20:33:37] [1] workloadb on postgres (warm): reset
+[20:33:37] [1] workloadb on postgres (warm): load (100,000 records)
+[20:34:23] [1] workloadb on postgres (warm): run (100,000 operations)
+[20:34:33] Step 18/37: YCSB · rep 1/1 · PostgreSQL · workloadc
+[20:34:34] [1] workloadc on postgres (warm): reset
+[20:34:34] [1] workloadc on postgres (warm): load (100,000 records)
+[20:35:24] [1] workloadc on postgres (warm): run (100,000 operations)
+[20:35:33] Step 19/37: YCSB · rep 1/1 · PostgreSQL · workloadd
+[20:35:33] [1] workloadd on postgres (warm): reset
+[20:35:34] [1] workloadd on postgres (warm): load (100,000 records)
+[20:36:20] [1] workloadd on postgres (warm): run (100,000 operations)
+[20:36:31] Step 20/37: YCSB · rep 1/1 · PostgreSQL · workloade
+[20:36:32] [1] workloade on postgres (warm): reset
+[20:36:32] [1] workloade on postgres (warm): load (100,000 records)
+[20:37:21] [1] workloade on postgres (warm): run (100,000 operations)
+[20:39:10] Step 21/37: YCSB · rep 1/1 · PostgreSQL · workloadf
+[20:39:10] [1] workloadf on postgres (warm): reset
+[20:39:10] [1] workloadf on postgres (warm): load (100,000 records)
+[20:40:17] [1] workloadf on postgres (warm): run (100,000 operations)
+[20:40:45] Step 22/37: YCSB · report
+[20:40:46] Report: /home/bpedrazaa/masters/studies/2026-2027/q1/h415/project/advanced-databases/results/2026-12-18_19-24-23_report/report.html
